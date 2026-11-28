@@ -228,18 +228,10 @@ func run(args []string) error {
 	}
 
 	printResult(os.Stdout, resp)
-	if *failOnGate && gateFailed(resp) {
-		return fmt.Errorf("%w: %s", errGateFailed, strings.TrimPrefix(resp.Gate, "failed: "))
+	if reasons, failed := resp.gateFailure(); *failOnGate && failed {
+		return fmt.Errorf("%w: %s", errGateFailed, reasons)
 	}
 	return nil
-}
-
-// gateFailed reports whether the server judged the commit to have failed
-// its coverage gate. gate_failed says so outright; a server from before
-// that field sends only the verdict in words, "failed: <reasons>", so the
-// prefix is still read for it.
-func gateFailed(resp *uploadResponse) bool {
-	return resp.GateFailed || strings.HasPrefix(resp.Gate, "failed")
 }
 
 // printResult writes the upload's outcome to the CI log, one line per

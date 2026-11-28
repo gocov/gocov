@@ -88,26 +88,25 @@ func TestCoverageGate(t *testing.T) {
 			{"passing", "c2", store.Gate{MinCoverage: new(float64(75))}, "passed", false},
 			{"failing", "c3", store.Gate{MinCoverage: new(float64(90))}, "failed: total coverage 80% is below the minimum 90%", true},
 		} {
-			setGate(t, f, tt.gate)
-			rec := doUpload(t, f, "secret-token", map[string]string{"commit": tt.commit}, testProfile)
-			if rec.Code != http.StatusCreated {
-				t.Fatalf("%s: status = %d, body = %s", tt.name, rec.Code, rec.Body)
-			}
-			var resp struct {
-				Gate       string `json:"gate"`
-				GateFailed *bool  `json:"gate_failed"`
-			}
-			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-				t.Fatal(err)
-			}
-			if resp.GateFailed == nil {
-				t.Errorf("%s: gate_failed not sent; a client would take this server for an older one", tt.name)
-			} else if *resp.GateFailed != tt.want {
-				t.Errorf("%s: gate_failed = %v, want %v", tt.name, *resp.GateFailed, tt.want)
-			}
-			if resp.Gate != tt.wantGate {
-				t.Errorf("%s: gate = %q, want %q", tt.name, resp.Gate, tt.wantGate)
-			}
+			t.Run(tt.name, func(t *testing.T) {
+				setGate(t, f, tt.gate)
+				rec := doUpload(t, f, "secret-token", map[string]string{"commit": tt.commit}, testProfile)
+				if rec.Code != http.StatusCreated {
+					t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+				}
+				resp := decodeJSON[struct {
+					Gate       string `json:"gate"`
+					GateFailed *bool  `json:"gate_failed"`
+				}](t, rec)
+				if resp.GateFailed == nil {
+					t.Error("gate_failed not sent; a client would take this server for an older one")
+				} else if *resp.GateFailed != tt.want {
+					t.Errorf("gate_failed = %v, want %v", *resp.GateFailed, tt.want)
+				}
+				if resp.Gate != tt.wantGate {
+					t.Errorf("gate = %q, want %q", resp.Gate, tt.wantGate)
+				}
+			})
 		}
 	})
 
