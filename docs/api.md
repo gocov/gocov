@@ -20,7 +20,7 @@ anything they don't cover.
 | `ignore`      | optional, repeatable; a glob pattern (or a comma/newline-separated list) for files to leave out of this upload, applied on top of the repo's own patterns. At most 100 patterns of 200 characters; an invalid one is a `400`. See [Ignoring files](ignoring-files.md)                |
 
 Returns `201` with `{id, total_pct, covered_stmts, total_stmts,
-delta_pct, build_status, part, parts}` — the totals and delta are the commit's merged report, `part` is this upload's
+delta_pct, build_status, gate_failed, part, parts}` — the totals and delta are the commit's merged report, `part` is this upload's
 normalized [part](parts.md) name and `parts` lists, sorted, every part the totals were merged from so far — plus
 `carried`, the parts among `parts` taken from earlier commits as `{part, commit, upload_id}`, when the repository
 [carries any forward](parts.md#carrying-a-part-forward), `ignored_files` when ignore patterns dropped any and `warnings`, a list of

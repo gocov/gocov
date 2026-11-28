@@ -229,6 +229,9 @@ func run(args []string) error {
 
 	printResult(os.Stdout, resp)
 	if reasons, failed := resp.gateFailure(); *failOnGate && failed {
+		if reasons == "" {
+			return errGateFailed
+		}
 		return fmt.Errorf("%w: %s", errGateFailed, reasons)
 	}
 	return nil

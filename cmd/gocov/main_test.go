@@ -85,6 +85,8 @@ func TestUploadExitStatus(t *testing.T) {
 			want:   exitGateFailed, wantErr: "coverage gate failed: total coverage 80% is below the minimum 90%"},
 		{name: "gate passed on an older server", failOnGate: true, token: "tok", profile: below,
 			canned: receipt + `"gate": "passed"}`, want: 0},
+		{name: "gate failed by gate_failed with no verdict", failOnGate: true, token: "tok", profile: below,
+			canned: receipt + `"gate_failed": true}`, want: exitGateFailed, wantErr: "coverage gate failed"},
 		{name: "gate_failed alone without the flag", token: "tok", profile: below, canned: flagged, want: 0},
 		{name: "gate failed without the flag", token: "tok", profile: below, want: 0},
 		{name: "gate passed with -fail-on-gate", failOnGate: true, token: "tok", profile: above, want: 0},
