@@ -73,6 +73,44 @@ func TestCoverageGate(t *testing.T) {
 		}
 	})
 
+	// gate_failed is what a client branches on (the CLI's -fail-on-gate exit
+	// status), so it is read here as a client meets it: off the wire, where
+	// a key that was not sent shows.
+	t.Run("gate_failed says the verdict as a boolean, on every response", func(t *testing.T) {
+		f := newFixture(t, map[string]string{"username": "u", "app_password": "p"})
+		for _, tt := range []struct {
+			name, commit string
+			gate         store.Gate
+			wantGate     string
+			want         bool
+		}{
+			{"no gate", "c1", store.Gate{}, "", false},
+			{"passing", "c2", store.Gate{MinCoverage: new(float64(75))}, "passed", false},
+			{"failing", "c3", store.Gate{MinCoverage: new(float64(90))}, "failed: total coverage 80% is below the minimum 90%", true},
+		} {
+			setGate(t, f, tt.gate)
+			rec := doUpload(t, f, "secret-token", map[string]string{"commit": tt.commit}, testProfile)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("%s: status = %d, body = %s", tt.name, rec.Code, rec.Body)
+			}
+			var resp struct {
+				Gate       string `json:"gate"`
+				GateFailed *bool  `json:"gate_failed"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if resp.GateFailed == nil {
+				t.Errorf("%s: gate_failed not sent; a client would take this server for an older one", tt.name)
+			} else if *resp.GateFailed != tt.want {
+				t.Errorf("%s: gate_failed = %v, want %v", tt.name, *resp.GateFailed, tt.want)
+			}
+			if resp.Gate != tt.wantGate {
+				t.Errorf("%s: gate = %q, want %q", tt.name, resp.Gate, tt.wantGate)
+			}
+		}
+	})
+
 	t.Run("max drop", func(t *testing.T) {
 		f := newFixture(t, map[string]string{"username": "u", "app_password": "p"})
 		setGate(t, f, store.Gate{MaxCoverageDrop: new(float64(1))})

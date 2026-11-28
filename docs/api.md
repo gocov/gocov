@@ -28,6 +28,12 @@ sentences, when the commit's merged report was built with a caveat. Uploads carr
 `diff_pct`, `diff_covered_lines`, `diff_total_lines`, `diff_status` and
 `pr_comment` when the repo's workspace is [connected to its forge](connecting.md).
 
+The response also says how the commit's merged report fared against the repository's
+[coverage gate](coverage-gate.md), in two fields. `gate_failed` is the one to branch on: `true` when the commit failed
+its gate, `false` when it passed or the repository has no gate. `gate` is the same verdict in words, `passed` or
+`failed: <reasons>`, and is left out when the repository has no gate. A server from before `gate_failed` sends only
+`gate`; there, a verdict that starts with `failed` is a failed gate.
+
 Uploads are refused with `422` when the ignore patterns, matched against this report's file paths, would cost more
 work than one upload is allowed (`ignore patterns are too costly to match against this report's file paths`): use
 fewer or simpler patterns, or shorter paths. Uploads without the `Authorization` header (the OIDC and tokenless

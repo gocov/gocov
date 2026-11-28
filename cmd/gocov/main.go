@@ -51,8 +51,10 @@ var defaultServer = hosted.DefaultServer
 const exitGateFailed = 3
 
 // errGateFailed marks the error run returns for the exitGateFailed case;
-// the server's verdict, "failed: <reasons>", follows it in the message.
-var errGateFailed = errors.New("coverage gate")
+// the server's reasons follow it in the message. The words are the CLI's
+// own, so the line docs/cli.md quotes, "gocov: coverage gate failed: …",
+// does not hang on how the server words its verdict.
+var errGateFailed = errors.New("coverage gate failed")
 
 func main() {
 	err := run(os.Args[1:])
@@ -226,10 +228,18 @@ func run(args []string) error {
 	}
 
 	printResult(os.Stdout, resp)
-	if *failOnGate && strings.HasPrefix(resp.Gate, "failed") {
-		return fmt.Errorf("%w %s", errGateFailed, resp.Gate)
+	if *failOnGate && gateFailed(resp) {
+		return fmt.Errorf("%w: %s", errGateFailed, strings.TrimPrefix(resp.Gate, "failed: "))
 	}
 	return nil
+}
+
+// gateFailed reports whether the server judged the commit to have failed
+// its coverage gate. gate_failed says so outright; a server from before
+// that field sends only the verdict in words, "failed: <reasons>", so the
+// prefix is still read for it.
+func gateFailed(resp *uploadResponse) bool {
+	return resp.GateFailed || strings.HasPrefix(resp.Gate, "failed")
 }
 
 // printResult writes the upload's outcome to the CI log, one line per

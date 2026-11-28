@@ -46,6 +46,9 @@ type uploadResponse struct {
 	RepoCreated  bool     `json:"repo_created"`
 	IgnoredFiles int      `json:"ignored_files"`
 	Gate         string   `json:"gate"`
+	// GateFailed is the gate's verdict as a boolean. An older server sends
+	// only Gate, whose "failed" prefix then has to say it (gateFailed).
+	GateFailed bool `json:"gate_failed"`
 	// Warnings are the server's non-fatal notices about how the commit's
 	// merged report was built; an older server sends none.
 	Warnings []string `json:"warnings"`

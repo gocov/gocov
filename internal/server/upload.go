@@ -73,6 +73,11 @@ type uploadResponse struct {
 	// Gate reports the coverage-gate outcome: "passed" or
 	// "failed: <reasons>". Omitted when the repo has no gate configured.
 	Gate string `json:"gate,omitempty"`
+	// GateFailed is that outcome for a client to branch on, under the name
+	// the read API gives it (readapi.Report). Always sent, false included
+	// (a passing gate, or a repo without one: Gate tells them apart), so
+	// that a missing gate_failed can only mean an older server.
+	GateFailed bool `json:"gate_failed"`
 
 	// IgnoredFiles is how many report files the repo's and the request's
 	// ignore patterns dropped before measuring. Omitted when none.
@@ -295,6 +300,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		TotalStmts:   res.Merged.Upload.TotalStmts,
 		DeltaPct:     res.Merged.Delta,
 		RepoCreated:  req.repoCreated,
+		GateFailed:   res.Merged.Verdict.Failed(),
 		IgnoredFiles: res.Upload.Meta.IgnoredFiles,
 		DiffStatus:   res.DiffStatus,
 		Warnings:     res.Merged.Warnings,
