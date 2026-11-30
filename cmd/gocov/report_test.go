@@ -225,6 +225,7 @@ func TestDetectForge(t *testing.T) {
 	}{
 		{"Bitbucket Pipelines", map[string]string{"BITBUCKET_REPO_FULL_NAME": "acme/widgets"}, noGit, "bitbucket"},
 		{"GitLab CI", map[string]string{"GITLAB_CI": "true"}, noGit, "gitlab"},
+		{"CircleCI clone URL without a checkout", map[string]string{"CIRCLE_REPOSITORY_URL": "git@github.com:acme/widgets.git"}, noGit, "github"},
 		{"a bitbucket.org remote", nil, remote("https://bitbucket.org/acme/widgets.git"), "bitbucket"},
 		{"a self-managed GitLab remote", nil, remote("git@git.example.com:acme/widgets.git"), ""},
 		{"no remote", nil, noGit, ""},
