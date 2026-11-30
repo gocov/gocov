@@ -30,11 +30,11 @@ func TestUploadEndToEnd(t *testing.T) {
 	prof := []byte("mode: set\nexample.com/m/a.go:1.1,2.2 4 1\nexample.com/m/a.go:3.1,4.2 1 0\n")
 
 	resp, err := upload(uploadRequest{
-		Server:      srv.URL,
-		Token:       "tok",
-		Format:      "go",
-		ProfileData: prof,
-		Build:       buildInfo{Repo: "acme/widgets", Commit: "abc", Branch: "main"},
+		Server:   srv.URL,
+		Token:    "tok",
+		Format:   "go",
+		Profiles: []profileFile{{Data: prof}},
+		Build:    buildInfo{Repo: "acme/widgets", Commit: "abc", Branch: "main"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -46,10 +46,10 @@ func TestUploadEndToEnd(t *testing.T) {
 	// Ignore patterns ride along and the server reports what they dropped.
 	resp, err = upload(uploadRequest{
 		Server: srv.URL, Token: "tok", Format: "go",
-		ProfileData: []byte("mode: set\nexample.com/m/a.go:1.1,2.2 4 1\nexample.com/m/gen/b.go:1.1,2.2 6 0\n"),
-		Ignore:      []string{"gen/**"},
-		PathPrefix:  "example.com/m",
-		Build:       buildInfo{Repo: "acme/widgets", Commit: "abc2", Branch: "main"},
+		Profiles:   []profileFile{{Data: []byte("mode: set\nexample.com/m/a.go:1.1,2.2 4 1\nexample.com/m/gen/b.go:1.1,2.2 6 0\n")}},
+		Ignore:     []string{"gen/**"},
+		PathPrefix: "example.com/m",
+		Build:      buildInfo{Repo: "acme/widgets", Commit: "abc2", Branch: "main"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestUploadEndToEnd(t *testing.T) {
 
 	// Wrong token surfaces the server error.
 	if _, err := upload(uploadRequest{
-		Server: srv.URL, Token: "bad", Format: "go", ProfileData: prof,
+		Server: srv.URL, Token: "bad", Format: "go", Profiles: []profileFile{{Data: prof}},
 		Build: buildInfo{Commit: "abc"},
 	}); err == nil {
 		t.Error("want error with invalid token")
@@ -79,7 +79,7 @@ func TestUploadPrintsServerWarnings(t *testing.T) {
 	defer srv.Close()
 
 	resp, err := upload(uploadRequest{
-		Server: srv.URL, Token: "tok", Format: "go", ProfileData: []byte("mode: set\n"),
+		Server: srv.URL, Token: "tok", Format: "go", Profiles: []profileFile{{Data: []byte("mode: set\n")}},
 		Build: buildInfo{Commit: "abc"},
 	})
 	if err != nil {

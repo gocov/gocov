@@ -9,7 +9,7 @@ anything they don't cover.
 
 | part          | meaning                                                                                                                                                                                                                                                         |
 |---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `profile`     | file: the coverage profile                                                                                                                                                                                                                                      |
+| `profile`     | file: the coverage profile, when there is one. Several files of one format go in repeated `profiles` fields instead (up to 100, the request up to 64 MB) and are merged into the upload's one report |
 | `repo`        | optional; must match the token's repo                                                                                                                                                                                                                           |
 | `commit`      | required commit SHA                                                                                                                                                                                                                                             |
 | `branch`      | defaults to the repo's default branch                                                                                                                                                                                                                           |
@@ -23,7 +23,7 @@ Returns `201` with `{id, total_pct, covered_stmts, total_stmts,
 delta_pct, build_status, gate_failed, part, parts}` — the totals and delta are the commit's merged report, `part` is this upload's
 normalized [part](parts.md) name and `parts` lists, sorted, every part the totals were merged from so far — plus
 `carried`, the parts among `parts` taken from earlier commits as `{part, commit, upload_id}`, when the repository
-[carries any forward](parts.md#carrying-a-part-forward), `ignored_files` when ignore patterns dropped any and `warnings`, a list of
+[carries any forward](parts.md#carrying-a-part-forward), `files` when the upload merged more than one coverage file, `ignored_files` when ignore patterns dropped any and `warnings`, a list of
 sentences, when the commit's merged report was built with a caveat. Uploads carrying a `pr_id` additionally get
 `diff_pct`, `diff_covered_lines`, `diff_total_lines`, `diff_status` and
 `pr_comment` when the repo's workspace is [connected to its forge](connecting.md).

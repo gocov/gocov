@@ -1,10 +1,12 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -750,7 +752,7 @@ func TestBuildUploadMeta(t *testing.T) {
 		"commit_message": {"Fix the thing\n\nlong body dropped"},
 		"commit_author":  {"  Ada  "},
 	}
-	m := buildUploadMeta(r, "ci/tmp/coverage.out", 2048, 1500*time.Millisecond)
+	m := buildUploadMeta(r, []string{"ci/tmp/coverage.out"}, 2048, 1500*time.Millisecond)
 	if m.ProfileName != "coverage.out" || m.ProfileBytes != 2048 || m.ProcessMillis != 1500 {
 		t.Errorf("server-measured fields wrong: %+v", m)
 	}
@@ -764,7 +766,7 @@ func TestBuildUploadMeta(t *testing.T) {
 	// CircleCI is not a forge, but it is a CI service the CLI names.
 	r.Form.Set("ci_provider", "circleci")
 	r.Form.Set("ci_run_url", "https://circleci.com/gh/acme/widgets/9")
-	if m := buildUploadMeta(r, "coverage.out", 1, 0); m.CIProvider != "circleci" || m.CIRunURL == "" {
+	if m := buildUploadMeta(r, []string{"coverage.out"}, 1, 0); m.CIProvider != "circleci" || m.CIRunURL == "" {
 		t.Errorf("circleci fields wrong: %+v", m)
 	}
 }
@@ -776,7 +778,7 @@ func TestBuildUploadMetaRejectsBadInput(t *testing.T) {
 		"ci_provider":   {"evil"},
 		"ci_run_url":    {"javascript:alert(1)"},
 	}
-	m := buildUploadMeta(r, "", 0, 0)
+	m := buildUploadMeta(r, nil, 0, 0)
 	if m.UploaderKind != "" {
 		t.Errorf("unknown uploader_kind kept: %q", m.UploaderKind)
 	}
@@ -1016,5 +1018,253 @@ func TestAnonymousUploadBodyIsNotHeldInMemory(t *testing.T) {
 	}
 	if grew := int64(held.HeapInuse) - int64(before.HeapInuse); grew > size/4 {
 		t.Errorf("heap grew by %d MiB while a %d MiB anonymous body was read; it should spill to disk", grew>>20, size>>20)
+	}
+}
+
+// Coverage files for the uploads that carry several: each is a whole Go
+// profile on its own.
+const (
+	// a.go, 4 of 4 statements.
+	profileA = "mode: set\nexample.com/m/a.go:1.1,5.2 4 1\n"
+	// b.go, 0 of 4 statements.
+	profileB = "mode: set\nexample.com/m/b.go:1.1,5.2 4 0\n"
+	// a.go again, from another suite: the block profileA covers, not run
+	// here, and a second block that is.
+	profileA2 = "mode: set\nexample.com/m/a.go:1.1,5.2 4 0\nexample.com/m/a.go:7.1,9.2 2 1\n"
+	lcovA     = "TN:\nSF:src/a.js\nDA:1,1\nDA:2,0\nend_of_record\n"
+)
+
+// postedFile is one file field of a test upload: the form field it goes
+// in, the name the client gives it, and its content.
+type postedFile struct{ field, name, body string }
+
+// doUploadFiles posts an upload carrying the given file fields, in order.
+func doUploadFiles(t *testing.T, f *fixture, token string, fields map[string]string, files ...postedFile) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		if err := mw.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range files {
+		fw, err := mw.CreateFormFile(file.field, file.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(fw, file.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	f.srv.ServeHTTP(rec, req)
+	return rec
+}
+
+// zipEntries reads an archive into name → content, failing on a repeat.
+func zipEntries(t *testing.T, data []byte) map[string]string {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("the stored blob is not a zip: %v", err)
+	}
+	entries := map[string]string{}
+	for _, zf := range zr.File {
+		rc, err := zf.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, dup := entries[zf.Name]; dup {
+			t.Fatalf("archive holds %s twice", zf.Name)
+		}
+		entries[zf.Name] = string(body)
+	}
+	return entries
+}
+
+// Several coverage files in one upload are one report: merged before
+// anything measures them, stored as one upload of one part, so none
+// replaces another the way separate uploads of a part do.
+func TestUploadSeveralFilesMergeIntoOneReport(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := t.Context()
+	rec := doUploadFiles(t, f, "secret-token", map[string]string{"commit": "c1", "branch": "main"},
+		postedFile{"profiles", "a.out", profileA},
+		postedFile{"profiles", "b.out", profileB},
+		postedFile{"profiles", "a2.out", profileA2})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	resp := decodeJSON[uploadResponse](t, rec)
+	// a.go: both blocks covered by one file or the other, 6 of 6; b.go 0 of 4.
+	if resp.Files != 3 || resp.CoveredStmts != 6 || resp.TotalStmts != 10 || resp.TotalPct != 60 {
+		t.Errorf("response = %d files, %d/%d (%.1f%%), want 3 files, 6/10 (60%%)", resp.Files, resp.CoveredStmts, resp.TotalStmts, resp.TotalPct)
+	}
+
+	uploads, err := f.store.ListUploads(ctx, f.repo.ID, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(uploads) != 1 {
+		t.Fatalf("stored %d uploads, want the one", len(uploads))
+	}
+	u := uploads[0]
+	if u.Format != "go" || u.CoveredStmts != 6 || u.TotalStmts != 10 {
+		t.Errorf("upload = %s %d/%d, want go 6/10", u.Format, u.CoveredStmts, u.TotalStmts)
+	}
+	wantBytes := int64(len(profileA) + len(profileB) + len(profileA2))
+	if u.Meta.ProfileCount != 3 || u.Meta.ProfileName != "3 files: a.out, b.out, a2.out" || u.Meta.ProfileBytes != wantBytes {
+		t.Errorf("provenance = %d files, %q, %d bytes; want 3, the three names, %d", u.Meta.ProfileCount, u.Meta.ProfileName, u.Meta.ProfileBytes, wantBytes)
+	}
+	files, err := f.store.UploadFiles(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]int64{}
+	for _, file := range files {
+		got[file.Path] = [2]int64{file.CoveredStmts, file.TotalStmts}
+	}
+	if len(got) != 2 || got["example.com/m/a.go"] != [2]int64{6, 6} || got["example.com/m/b.go"] != [2]int64{0, 4} {
+		t.Errorf("files = %v, want a.go 6/6 and b.go 0/4", got)
+	}
+	if cr, err := f.store.CommitReport(ctx, f.repo.ID, "c1"); err != nil || cr.PartCount != 1 || cr.CoveredStmts != 6 || cr.TotalStmts != 10 {
+		t.Errorf("commit report = %+v (%v), want 1 part 6/10", cr, err)
+	}
+
+	// What is kept of them is an archive, and the download serves it as one.
+	raw, err := f.blobs.Get(ctx, u.RawBlobKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"a.out": profileA, "b.out": profileB, "a2.out": profileA2}
+	if entries := zipEntries(t, raw); fmt.Sprint(entries) != fmt.Sprint(want) {
+		t.Errorf("archive = %v, want the three files as posted", entries)
+	}
+	dl := get(f, fmt.Sprintf("/uploads/%d/profile", u.ID))
+	if dl.Code != http.StatusOK || dl.Header().Get("Content-Type") != "application/zip" ||
+		!strings.Contains(dl.Header().Get("Content-Disposition"), "c1-profiles.zip") {
+		t.Errorf("download = %d %q %q, want a zip named for the commit", dl.Code, dl.Header().Get("Content-Type"), dl.Header().Get("Content-Disposition"))
+	}
+	if len(zipEntries(t, dl.Body.Bytes())) != 3 {
+		t.Error("the download is not the archive of the three files")
+	}
+
+	// The step run again replaces all of it, as one upload of the part.
+	rec = doUploadFiles(t, f, "secret-token", map[string]string{"commit": "c1", "branch": "main"},
+		postedFile{"profiles", "a.out", profileA}, postedFile{"profiles", "b.out", profileB})
+	if resp := decodeJSON[uploadResponse](t, rec); rec.Code != http.StatusCreated || resp.Files != 2 || resp.CoveredStmts != 4 || resp.TotalStmts != 8 {
+		t.Errorf("retry = %d, %d files, %d/%d; want 201, 2 files, 4/8", rec.Code, resp.Files, resp.CoveredStmts, resp.TotalStmts)
+	}
+}
+
+// One file is the upload it always was: the profile field, the profile
+// kept as posted, and no count in the response.
+func TestUploadOneFileIsUnchanged(t *testing.T) {
+	f := newFixture(t, nil)
+	rec := doUploadFiles(t, f, "secret-token", map[string]string{"commit": "c1"}, postedFile{"profile", "ci/coverage.out", profileA})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), `"files"`) {
+		t.Errorf("a single file's response carries a files count: %s", rec.Body)
+	}
+	u, err := f.store.Upload(t.Context(), decodeJSON[uploadResponse](t, rec).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Meta.ProfileCount != 0 || u.Meta.ProfileName != "coverage.out" || u.Meta.ProfileBytes != int64(len(profileA)) {
+		t.Errorf("provenance = %+v, want the one file's name and size", u.Meta)
+	}
+	if raw, err := f.blobs.Get(t.Context(), u.RawBlobKey); err != nil || string(raw) != profileA {
+		t.Errorf("stored blob = %q (%v), want the profile as posted", raw, err)
+	}
+}
+
+// Reports that share a name, a coverage.out per module, all stay in the
+// archive, and the provenance names the file once.
+func TestUploadSeveralFilesOfOneName(t *testing.T) {
+	f := newFixture(t, nil)
+	rec := doUploadFiles(t, f, "secret-token", map[string]string{"commit": "c1"},
+		postedFile{"profiles", "coverage.out", profileA}, postedFile{"profiles", "coverage.out", profileB})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	u, err := f.store.Upload(t.Context(), decodeJSON[uploadResponse](t, rec).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Meta.ProfileName != "2 files: coverage.out" {
+		t.Errorf("profile name = %q", u.Meta.ProfileName)
+	}
+	raw, err := f.blobs.Get(t.Context(), u.RawBlobKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"coverage.out": profileA, "2-coverage.out": profileB}
+	if entries := zipEntries(t, raw); fmt.Sprint(entries) != fmt.Sprint(want) {
+		t.Errorf("archive = %v, want both files", entries)
+	}
+}
+
+// What an upload of several files is refused for, each with its reason,
+// and with nothing stored.
+func TestUploadSeveralFilesRefused(t *testing.T) {
+	tooMany := make([]postedFile, maxProfilesPerUpload+1)
+	for i := range tooMany {
+		tooMany[i] = postedFile{"profiles", fmt.Sprintf("%d.out", i), profileA}
+	}
+	for _, tc := range []struct {
+		name   string
+		files  []postedFile
+		status int
+		want   string
+	}{
+		{"files of different formats", []postedFile{{"profiles", "coverage.out", profileA}, {"profiles", "lcov.info", lcovA}},
+			http.StatusBadRequest, "lcov.info is lcov where coverage.out is go: upload each format as its own part"},
+		{"both fields", []postedFile{{"profile", "a.out", profileA}, {"profiles", "b.out", profileB}},
+			http.StatusBadRequest, "not both"},
+		{"the single field twice", []postedFile{{"profile", "a.out", profileA}, {"profile", "b.out", profileB}},
+			http.StatusBadRequest, "send several as profiles"},
+		{"more files than an upload takes", tooMany,
+			http.StatusBadRequest, fmt.Sprintf("up to %d coverage files", maxProfilesPerUpload)},
+		{"one file that does not parse", []postedFile{{"profiles", "a.out", profileA}, {"profiles", "broken.out", "mode: set\nexample.com/m/a.go:nonsense 1 1\n"}},
+			http.StatusUnprocessableEntity, "parsing go profile broken.out"},
+		{"no file at all", nil, http.StatusBadRequest, "missing file field: profile"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, nil)
+			rec := doUploadFiles(t, f, "secret-token", map[string]string{"commit": "c1"}, tc.files...)
+			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.want) {
+				t.Errorf("got %d %s, want %d mentioning %q", rec.Code, rec.Body, tc.status, tc.want)
+			}
+			if uploads, err := f.store.ListUploads(t.Context(), f.repo.ID, 0, 10); err != nil || len(uploads) != 0 {
+				t.Errorf("a refused upload stored %d uploads (%v)", len(uploads), err)
+			}
+		})
+	}
+}
+
+// An explicit format is every file's, so content the server would sniff
+// as something else is parsed as asked.
+func TestUploadSeveralFilesExplicitFormat(t *testing.T) {
+	f := newFixture(t, nil)
+	rec := doUploadFiles(t, f, "secret-token", map[string]string{"commit": "c1", "format": "go"},
+		postedFile{"profiles", "a.out", profileA}, postedFile{"profiles", "b.out", profileB})
+	if resp := decodeJSON[uploadResponse](t, rec); rec.Code != http.StatusCreated || resp.CoveredStmts != 4 || resp.TotalStmts != 8 {
+		t.Errorf("got %d %d/%d, want 201 4/8", rec.Code, resp.CoveredStmts, resp.TotalStmts)
 	}
 }

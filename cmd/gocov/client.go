@@ -18,13 +18,15 @@ type uploadRequest struct {
 	// OIDCToken is a forge-minted OIDC identity token, sent in place of a
 	// bearer token when the workflow has the id-token permission but no
 	// pasted GOCOV_TOKEN. Empty otherwise.
-	OIDCToken    string
-	Format       string
-	PathPrefix   string
-	Part         string
-	Ignore       []string // ignore patterns, one `ignore` field each
-	ProfileData  []byte
-	ProfileName  string
+	OIDCToken  string
+	Format     string
+	PathPrefix string
+	Part       string
+	Ignore     []string // ignore patterns, one `ignore` field each
+	// Profiles are the coverage files the upload carries: one in the
+	// common case, several of one format when a step has more than one
+	// report, which the server merges into the upload's one report.
+	Profiles     []profileFile
 	Uploader     string
 	UploaderKind string
 	Build        buildInfo
@@ -45,7 +47,10 @@ type uploadResponse struct {
 	CodeInsights string   `json:"code_insights"`
 	RepoCreated  bool     `json:"repo_created"`
 	IgnoredFiles int      `json:"ignored_files"`
-	Gate         string   `json:"gate"`
+	// Files is how many coverage files the server merged into this upload,
+	// sent when it was more than one.
+	Files int    `json:"files"`
+	Gate  string `json:"gate"`
 	// GateFailed is the gate's verdict as a boolean; an older server does
 	// not send it (see gateFailure).
 	GateFailed bool `json:"gate_failed"`
@@ -93,6 +98,13 @@ type serverError struct {
 
 func (e *serverError) Error() string {
 	return fmt.Sprintf("server returned %d: %s", e.code, e.msg)
+}
+
+// missingProfile reports that the server found no `profile` field in the
+// request. Sent several files, that is a server from before it took them:
+// they went in `profiles`, which it does not read.
+func (e *serverError) missingProfile() bool {
+	return e.code == http.StatusBadRequest && strings.Contains(e.msg, "missing file field: profile")
 }
 
 // httpDoer is the slice of *http.Client the CLI's requests need, kept as
@@ -162,12 +174,21 @@ func upload(req uploadRequest) (*uploadResponse, error) {
 			return nil, err
 		}
 	}
-	fw, err := mw.CreateFormFile("profile", cmp.Or(req.ProfileName, "coverage.out"))
-	if err != nil {
-		return nil, err
+	// One file goes in the field it always has. Several go in a field of
+	// their own, so that a server from before it, which reads `profile`
+	// alone, refuses them instead of quietly keeping the first.
+	field := "profile"
+	if len(req.Profiles) > 1 {
+		field = "profiles"
 	}
-	if _, err := fw.Write(req.ProfileData); err != nil {
-		return nil, err
+	for _, p := range req.Profiles {
+		fw, err := mw.CreateFormFile(field, cmp.Or(p.Name, "coverage.out"))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := fw.Write(p.Data); err != nil {
+			return nil, err
+		}
 	}
 	if err := mw.Close(); err != nil {
 		return nil, err

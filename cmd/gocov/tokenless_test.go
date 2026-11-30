@@ -124,11 +124,11 @@ func TestTokenlessUploadEndToEnd(t *testing.T) {
 	prof := []byte("mode: set\nexample.com/m/a.go:1.1,2.2 4 1\nexample.com/m/a.go:3.1,4.2 1 0\n")
 
 	resp, err := upload(uploadRequest{
-		Server:      srv.URL,
-		Format:      "go",
-		ProfileData: prof,
-		Build:       buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "feature", PRID: "42"},
-		Run:         runInfo{EventName: "pull_request", RunID: "9001", RunAttempt: "1", HeadRepo: "forker/widgets"},
+		Server:   srv.URL,
+		Format:   "go",
+		Profiles: []profileFile{{Data: prof}},
+		Build:    buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "feature", PRID: "42"},
+		Run:      runInfo{EventName: "pull_request", RunID: "9001", RunAttempt: "1", HeadRepo: "forker/widgets"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -140,11 +140,11 @@ func TestTokenlessUploadEndToEnd(t *testing.T) {
 	// The same claim replayed is refused — and surfaces as a serverError,
 	// which tokenless mode turns into a log line and exit 0.
 	_, err = upload(uploadRequest{
-		Server:      srv.URL,
-		Format:      "go",
-		ProfileData: prof,
-		Build:       buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "feature", PRID: "42"},
-		Run:         runInfo{EventName: "pull_request", RunID: "9001", RunAttempt: "1", HeadRepo: "forker/widgets"},
+		Server:   srv.URL,
+		Format:   "go",
+		Profiles: []profileFile{{Data: prof}},
+		Build:    buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "feature", PRID: "42"},
+		Run:      runInfo{EventName: "pull_request", RunID: "9001", RunAttempt: "1", HeadRepo: "forker/widgets"},
 	})
 	if err == nil {
 		t.Fatal("replayed claim accepted")

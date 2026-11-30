@@ -207,9 +207,13 @@ type UploadMeta struct {
 	CIRunURL      string `json:"ci_run_url,omitempty"`     // link to the CI run
 	CommitMessage string `json:"commit_message,omitempty"` // first line of the commit message
 	CommitAuthor  string `json:"commit_author,omitempty"`  // commit author display name
-	ProfileName   string `json:"profile_name,omitempty"`   // original uploaded filename
-	ProfileBytes  int64  `json:"profile_bytes,omitzero"`   // raw profile size
-	ProcessMillis int64  `json:"process_millis,omitzero"`  // server processing time
+	ProfileName   string `json:"profile_name,omitempty"`   // original uploaded filename; for several, their count and names
+	ProfileBytes  int64  `json:"profile_bytes,omitzero"`   // raw profile size, of every file together
+	// ProfileCount is how many coverage files the upload carried when it
+	// was more than one: they were merged into its one report, and its raw
+	// blob is a zip of them rather than a profile.
+	ProfileCount  int   `json:"profile_count,omitzero"`
+	ProcessMillis int64 `json:"process_millis,omitzero"` // server processing time
 	// Tokenless marks an upload authenticated by workflow-run
 	// verification instead of a bearer token (a fork PR's CI). Set by
 	// the server only, never from a request field: the UI renders it as

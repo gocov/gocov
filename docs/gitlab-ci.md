@@ -32,7 +32,8 @@ test tool writes.
 
 The component adds one job, `gocov-upload`, after the jobs named in `needs`. It downloads the pinned gocov CLI release
 for the runner's architecture, verifies its sha256 against the release's `checksums.txt`, and uploads every file
-matching `files` (comma-separated, globs allowed) — no toolchain to install. Project path, commit, branch and MR iid
+matching `files` (comma-separated, globs allowed) — no toolchain to install. Several files become one report, so
+they share a format — see [Several files](cli.md#several-files). Project path, commit, branch and MR iid
 are auto-detected, including the real head SHA on merged-results pipelines. The `workflow` rules run the pipeline on
 merge requests and the default branch without duplicates. Every input is listed under [Options](#options).
 

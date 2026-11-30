@@ -21,6 +21,10 @@ PR comment, the build status and Code Insights link, so the figure they state is
 replaces it rather than double-counting. When two parts report the same file, their line hit counts are summed, so a
 line covered by any part counts as covered.
 
+A part is one upload, so a job with several coverage files gives them all to one `gocov upload`, which merges them
+into that part's report — uploaded one by one under the same part, each would replace the one before. See
+[Several files](cli.md#several-files).
+
 ![An upload's page: the part it carried, and a note that the commit's report was merged from two parts](assets/upload-parts.png)
 
 Part names are normalized (trimmed and lowercased) server-side, so

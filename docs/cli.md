@@ -1,15 +1,33 @@
 # CLI reference
 
 ```
-gocov upload [flags] <profile file>
+gocov upload [flags] <coverage file>...
 gocov report [flags]
 gocov mcp [flags]
 gocov version
 ```
 
-The CLI uploads one coverage file per invocation, auto-detecting everything it can: the format from the file's
+The CLI uploads one coverage report per invocation, auto-detecting everything it can: the format from the file's
 content, and repo, commit, branch and PR id from Bitbucket Pipelines, GitHub Actions, GitLab CI or CircleCI
 environment variables, falling back to `git`.
+
+## Several files
+
+A step that leaves more than one coverage file hands them all to one invocation, and they become one report: a line
+any of the files covers is covered.
+
+```sh
+gocov upload cover/unit.out cover/integration.out
+```
+
+Uploaded one invocation each instead, they would land in the same [part](parts.md), where each upload replaces the
+one before it and only the last file would count. The files of one invocation share a format; reports of different
+formats are different parts — see [Several languages in one repo](languages.md#several-languages-in-one-repo). The
+whole request may be 64 MB and carry 100 files.
+
+With several Go profiles that are not all of the module in `go.mod` — one per module of a monorepo — the CLI sends no
+[path prefix](#-path-prefix) and says so; the server then matches their paths by their endings. Give each module its
+own part to keep the match exact.
 
 ## Installing
 
