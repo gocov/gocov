@@ -66,7 +66,7 @@ steps:
 The format (Cobertura here) is detected from the file's content; every format Codecov accepts from a mainstream test
 runner is listed in [Languages & formats](languages.md). GitLab CI and Bitbucket Pipelines users swap the Codecov CLI
 call for the [gocov component](gitlab-ci.md) or the [gocov pipe](bitbucket-pipelines.md) in the same way, and on
-CircleCI the `codecov/upload` orb step becomes [one `run` step](circleci.md#coming-from-the-codecov-orb).
+CircleCI the `codecov/upload` orb step becomes [gocov's own](circleci.md#coming-from-the-codecov-orb).
 
 ### codecov.yml
 
