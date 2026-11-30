@@ -51,8 +51,10 @@ var defaultServer = hosted.DefaultServer
 const exitGateFailed = 3
 
 // errGateFailed marks the error run returns for the exitGateFailed case;
-// the server's verdict, "failed: <reasons>", follows it in the message.
-var errGateFailed = errors.New("coverage gate")
+// the server's reasons follow it in the message. The words are the CLI's
+// own, so the line docs/cli.md quotes, "gocov: coverage gate failed: …",
+// does not hang on how the server words its verdict.
+var errGateFailed = errors.New("coverage gate failed")
 
 func main() {
 	err := run(os.Args[1:])
@@ -226,8 +228,11 @@ func run(args []string) error {
 	}
 
 	printResult(os.Stdout, resp)
-	if *failOnGate && strings.HasPrefix(resp.Gate, "failed") {
-		return fmt.Errorf("%w %s", errGateFailed, resp.Gate)
+	if reasons, failed := resp.gateFailure(); *failOnGate && failed {
+		if reasons == "" {
+			return errGateFailed
+		}
+		return fmt.Errorf("%w: %s", errGateFailed, reasons)
 	}
 	return nil
 }

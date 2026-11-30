@@ -17,7 +17,7 @@ existing repositories exactly as they are, and those are changed one at a time i
 
 Gate-failing uploads are recorded but never serve as a baseline, so re-running CI cannot launder a failure and a PR
 cannot ratchet coverage down push by push. Violations mark the pushed build status FAILED and are reported in the PR
-comment and the upload response (`gate` field).
+comment and the [upload response](api.md#upload) (`gate_failed`, with the reasons in `gate`).
 
 Every upload keeps the gate it was judged against. Changing or removing a repository's gate applies to uploads from
 then on; earlier verdicts, their explanations, the upload history and the dashboard keep describing the rules they were

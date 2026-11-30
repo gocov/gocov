@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -54,6 +55,12 @@ func TestUploadExitStatus(t *testing.T) {
 	const (
 		below = "mode: set\nexample.com/m/a.go:1.1,2.2 4 1\nexample.com/m/a.go:3.1,4.2 1 0\n" // 80%
 		above = "mode: set\nexample.com/m/a.go:1.1,2.2 4 1\n"                                 // 100%
+		// receipt opens a canned upload response; the gate fields under
+		// test close it.
+		receipt = `{"id": 1, "total_pct": 80, "covered_stmts": 4, "total_stmts": 5, "build_status": "skipped", `
+		// flagged is a failed gate that only gate_failed gives away: its
+		// verdict is not worded "failed: …".
+		flagged = receipt + `"gate": "total coverage 80% is below the minimum 90%", "gate_failed": true}`
 	)
 	tests := []struct {
 		name       string
@@ -62,12 +69,26 @@ func TestUploadExitStatus(t *testing.T) {
 		oidc       string // a Bitbucket step's OIDC token, for the secret-less path
 		profile    string
 		serverDown bool
-		want       int
-		// wantErr starts the line main prints after "gocov: ".
+		// canned, when set, is the response a stub answers the upload with,
+		// in place of the live server's.
+		canned string
+		want   int
+		// wantErr starts the line main prints after "gocov: "; against a
+		// canned response, whose reasons are known, it is the whole line.
 		wantErr string
 	}{
 		{name: "gate failed with -fail-on-gate", failOnGate: true, token: "tok", profile: below,
 			want: exitGateFailed, wantErr: "coverage gate failed: "},
+		{name: "gate failed by gate_failed alone", failOnGate: true, token: "tok", profile: below, canned: flagged,
+			want: exitGateFailed, wantErr: "coverage gate failed: total coverage 80% is below the minimum 90%"},
+		{name: "gate failed by an older server's verdict alone", failOnGate: true, token: "tok", profile: below,
+			canned: receipt + `"gate": "failed: total coverage 80% is below the minimum 90%"}`,
+			want:   exitGateFailed, wantErr: "coverage gate failed: total coverage 80% is below the minimum 90%"},
+		{name: "gate passed on an older server", failOnGate: true, token: "tok", profile: below,
+			canned: receipt + `"gate": "passed"}`, want: 0},
+		{name: "gate failed by gate_failed with no verdict", failOnGate: true, token: "tok", profile: below,
+			canned: receipt + `"gate_failed": true}`, want: exitGateFailed, wantErr: "coverage gate failed"},
+		{name: "gate_failed alone without the flag", token: "tok", profile: below, canned: flagged, want: 0},
 		{name: "gate failed without the flag", token: "tok", profile: below, want: 0},
 		{name: "gate passed with -fail-on-gate", failOnGate: true, token: "tok", profile: above, want: 0},
 		{name: "rejected token with -fail-on-gate", failOnGate: true, token: "wrong", profile: below,
@@ -81,7 +102,13 @@ func TestUploadExitStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := newGatedServer(t)
+			var srv *httptest.Server
+			if tt.canned != "" {
+				// The read API's stub answers any request with what it is given.
+				srv, _ = newReportServer(t, http.StatusCreated, tt.canned)
+			} else {
+				srv = newGatedServer(t)
+			}
 			if tt.serverDown {
 				srv.Close()
 			}
@@ -97,8 +124,16 @@ func TestUploadExitStatus(t *testing.T) {
 			if got := exitStatus(err); got != tt.want {
 				t.Errorf("exit status = %d (run: %v), want %d", got, err, tt.want)
 			}
-			if tt.wantErr != "" && (err == nil || !strings.HasPrefix(err.Error(), tt.wantErr)) {
-				t.Errorf("run error = %v, want it to start with %q", err, tt.wantErr)
+			var line string
+			if err != nil {
+				line = err.Error()
+			}
+			switch {
+			case tt.wantErr == "":
+			case tt.canned != "" && line != tt.wantErr:
+				t.Errorf("run error = %q, want %q", line, tt.wantErr)
+			case tt.canned == "" && !strings.HasPrefix(line, tt.wantErr):
+				t.Errorf("run error = %q, want it to start with %q", line, tt.wantErr)
 			}
 		})
 	}

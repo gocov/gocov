@@ -46,6 +46,9 @@ type uploadResponse struct {
 	RepoCreated  bool     `json:"repo_created"`
 	IgnoredFiles int      `json:"ignored_files"`
 	Gate         string   `json:"gate"`
+	// GateFailed is the gate's verdict as a boolean; an older server does
+	// not send it (see gateFailure).
+	GateFailed bool `json:"gate_failed"`
 	// Warnings are the server's non-fatal notices about how the commit's
 	// merged report was built; an older server sends none.
 	Warnings []string `json:"warnings"`
@@ -62,6 +65,16 @@ type uploadResponse struct {
 	DiffTotalLines   *int64   `json:"diff_total_lines"`
 	DiffStatus       string   `json:"diff_status"`
 	PRComment        string   `json:"pr_comment"`
+}
+
+// gateFailure reports whether the server judged the commit to have failed
+// its coverage gate, and the reasons it gave. gate_failed says so outright;
+// a server from before that field sends only the verdict in words, "failed:
+// <reasons>", so that prefix still counts. Nothing else in the CLI knows
+// the wording.
+func (r *uploadResponse) gateFailure() (reasons string, failed bool) {
+	reasons, worded := strings.CutPrefix(r.Gate, "failed")
+	return strings.TrimPrefix(reasons, ": "), r.GateFailed || worded
 }
 
 // carriedPart is a part the commit's report took from an earlier commit.
