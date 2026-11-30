@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/gocov/gocov/compare/v0.38.0...v0.39.0) (2026-11-30)
+
+
+### Features
+
+* **api:** add gate_failed to the upload response and read it in the CLI ([#301](https://github.com/gocov/gocov/issues/301)) ([0604a21](https://github.com/gocov/gocov/commit/0604a218605ec6f28b7140e2600afcc06bdca94c))
+
 ## [0.38.0](https://github.com/gocov/gocov/compare/v0.37.0...v0.38.0) (2026-11-28)
 
 
