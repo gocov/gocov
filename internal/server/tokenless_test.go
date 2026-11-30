@@ -306,6 +306,36 @@ func TestBadgeIgnoresPRReportsOnDefaultBranch(t *testing.T) {
 	}
 }
 
+// The CI service of a tokenless upload is the server's to state, like the
+// tokenless mark: what was verified is a GitHub Actions run. The pipeline
+// takes a CircleCI build of the default branch off its pull request, so a
+// fork that could claim CircleCI on its own "main" would shed PR #42 and
+// write the default branch's series.
+func TestTokenlessUploadCannotClaimAnotherCI(t *testing.T) {
+	f, _, _ := newTokenlessFixture(t)
+	fields := tokenlessFields()
+	fields["branch"] = "main"
+	fields["ci_provider"] = "circleci"
+	rec := doUpload(t, f, "", fields, testProfile)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	var resp uploadResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	u, err := f.store.Upload(t.Context(), resp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.PRID != "42" || u.Meta.CIProvider != "github" {
+		t.Errorf("upload is PR %q from %q, want PR 42 from github", u.PRID, u.Meta.CIProvider)
+	}
+	if rec := get(f, "/badge/github/acme/widgets.svg"); !strings.Contains(rec.Body.String(), "unknown") {
+		t.Errorf("badge shows the fork's coverage: %s", rec.Body)
+	}
+}
+
 // A claim GitHub already answered is answered again from memory: replays
 // of a rejected claim cost neither an attempt nor an API call, so sending
 // the same made-up claim over and over cannot use up a repo's attempts.

@@ -243,6 +243,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		// Server-set only: the flag drives the "unverified contributor
 		// upload" badge and must not be settable through a form field.
 		meta.Tokenless = true
+		// Nor is the CI service a form field here: what was verified is a
+		// GitHub Actions run, and the pipeline places a build by this
+		// field (core's buildPR), which an anonymous caller must not steer.
+		meta.CIProvider = "github"
 		// One accept per (run, attempt, part): first verified upload wins
 		// the triple, replays are refused. Claimed only after verification
 		// so an unverifiable request cannot squat a real run's slot.
