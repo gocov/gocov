@@ -31,9 +31,13 @@ held to, and an upload made while no gate was set reads "No gate" rather than "P
 - **GitLab** — use **Settings → Merge requests → Status checks**
   policies that reference the `gocov` commit status.
 
-All three require the workspace to be [connected to its forge](connecting.md). Even without one, the uploader CLI can
-turn a failed gate into a failed pipeline step with [`-fail-on-gate`](cli.md#output-and-exit-code): the upload then
-exits with status `3`, apart from the `1` of an upload that did not land.
+All three require the workspace to be [connected to its forge](connecting.md). Even without one, the upload itself can
+turn a failed gate into a failed pipeline step: set `fail-on-gate` on the
+[GitHub Action](github-actions.md#blocking-merges-on-coverage) or the
+[GitLab component](gitlab-ci.md#blocking-merges-on-coverage), `FAIL_ON_GATE` on the
+[Bitbucket pipe](bitbucket-pipelines.md#blocking-merges-on-coverage), or pass
+[`-fail-on-gate`](cli.md#output-and-exit-code) to the CLI. The upload then exits with status `3`, apart from the `1` of
+an upload that did not land.
 
 Note that when a commit's coverage arrives in several
 [parts](parts.md), the gate is evaluated against the merged report as parts arrive, so it can fail transiently until the

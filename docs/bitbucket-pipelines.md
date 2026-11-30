@@ -56,6 +56,7 @@ untouched, and a rejected OIDC upload logs the reason and exits 0 rather than fa
 | `IGNORE`        | glob patterns for files to leave out, comma-separated — see [Ignoring files](ignoring-files.md) |
 | `SERVER`        | only when self-hosting: your instance's URL. On the hosted service the server is implicit    |
 | `FAIL_ON_ERROR` | `true` (the default) fails the step when an upload fails; `false` only logs a warning        |
+| `FAIL_ON_GATE`  | `true` fails the step, with exit status `3`, when the commit fails its [coverage gate](coverage-gate.md), whatever `FAIL_ON_ERROR` says — see [Blocking merges on coverage](#blocking-merges-on-coverage) |
 | `DEBUG`         | `true` prints every command the pipe runs; `false` by default                                |
 
 ## Without Docker
@@ -77,3 +78,15 @@ This needs a Go toolchain on the runner; otherwise download the prebuilt binary 
 With the workspace [connected](connecting.md), every upload sets a build status on the commit and attaches a Code
 Insights report to the PR. To make the [coverage gate](coverage-gate.md) block merges, require the `gocov` build in
 the repo's merge checks — a FAILED status then blocks the PR.
+
+The pipe can also fail its step on the gate itself, connected or not: with `FAIL_ON_GATE` a commit that fails its gate
+fails the step. Pair it with `FAIL_ON_ERROR: "false"` and an upload that does not land only warns, while the gate still
+stops the step.
+
+```yaml
+- pipe: docker://gocov/upload-pipe:0
+  variables:
+    FILES: coverage.out
+    FAIL_ON_ERROR: "false"
+    FAIL_ON_GATE: "true"
+```

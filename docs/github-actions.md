@@ -64,7 +64,8 @@ The pasted-token setup above keeps working unchanged; OIDC is simply the recomme
 | `part`          | names one slice of a matrix or multi-job build — see [Parts](parts.md)                       |
 | `ignore`        | glob patterns for files to leave out, comma-separated or one per line — see [Ignoring files](ignoring-files.md) |
 | `server`        | only when self-hosting: your instance's URL. On the hosted service the server is implicit    |
-| `fail-on-error` | `true` (the default) fails the job when installing the CLI or uploading fails; `false` only warns. A [fork PR's tokenless upload](#fork-pull-requests) never fails the job |
+| `fail-on-error` | `true` (the default) fails the job when installing the CLI or uploading fails; `false` only warns. A [fork PR's tokenless upload](#fork-pull-requests) that is refused never fails the job |
+| `fail-on-gate`  | `true` fails the job, with exit status `3`, when the commit fails its [coverage gate](coverage-gate.md), whatever `fail-on-error` says — see [Blocking merges on coverage](#blocking-merges-on-coverage) |
 | `version`       | the gocov CLI release to download; the default is the one that action release was tested against |
 
 ## Fork pull requests
@@ -95,3 +96,15 @@ Or download the prebuilt binary like [any other CI](ci-other.md) does.
 With the workspace [connected](connecting.md), every upload sets a commit status and a check run on the PR. To make
 the [coverage gate](coverage-gate.md) block merges, require `gocov` or `gocov coverage` under
 **Settings → Branches → Require status checks to pass**.
+
+The upload step can also fail on the gate itself, connected or not: with `fail-on-gate: true` a commit that fails its
+gate fails the job, a [fork's pull request](#fork-pull-requests) included. Pair it with `fail-on-error: false` and an
+upload that does not land only warns, while the gate still stops the job.
+
+```yaml
+- uses: gocov/gocov-action@v1
+  with:
+    files: coverage.out
+    fail-on-error: false
+    fail-on-gate: true
+```
