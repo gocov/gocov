@@ -44,7 +44,23 @@ links back to the CircleCI job it came from. When self-hosting, pass `server: ht
 or add `GOCOV_SERVER` beside the token, holding your instance's URL.
 
 `gocov/gocov@1` follows the newest 1.x release of the orb, and each of those installs the gocov CLI release it was
-tested with. The orb's [registry page](https://circleci.com/developer/orbs/orb/gocov/gocov) lists every parameter.
+tested with.
+
+## Options
+
+| parameter       | meaning                                                                                      |
+|-----------------|----------------------------------------------------------------------------------------------|
+| `files`         | coverage file(s) to upload — comma-separated, globs allowed; `coverage.out` when left out    |
+| `token`         | the *name* of the variable that holds the upload token, when it is not `GOCOV_TOKEN`         |
+| `server`        | only when self-hosting: your instance's URL. On the hosted service the server is implicit    |
+| `part`          | names one slice of a build split across jobs — see [Parts](parts.md)                         |
+| `ignore`        | glob patterns for files to leave out, comma-separated, on top of the repo's own — see [Ignoring files](ignoring-files.md) |
+| `fail_on_error` | `false` turns a failed download or upload into a warning; the step fails over one by default |
+| `fail_on_gate`  | `true` fails the job, with exit status `3`, when the commit fails its [coverage gate](coverage-gate.md) — see [Blocking merges on coverage](#blocking-merges-on-coverage) |
+| `version`       | the gocov CLI release to download; the default is the one that orb release was tested against |
+
+The same list, with each default, is on the orb's
+[registry page](https://circleci.com/developer/orbs/orb/gocov/gocov).
 
 ## Pull requests
 
@@ -86,8 +102,7 @@ With the workspace [connected](connecting.md), every upload sets a `gocov` statu
 [coverage gate](coverage-gate.md) block merges, require that status where your forge decides what may merge: branch
 protection on GitHub, merge checks on Bitbucket.
 
-The step can also fail on the gate itself, connected or not. With `fail_on_gate` a commit that fails its gate fails
-the job with exit status `3`, where an upload that did not land exits `1`:
+The step can also fail on the gate itself, connected or not:
 
 ```yaml
 - gocov/upload:
@@ -95,8 +110,9 @@ the job with exit status `3`, where an upload that did not land exits `1`:
     fail_on_gate: true
 ```
 
-An upload that did not land fails the step too, unless you set `fail_on_error: false`, which turns that into a
-warning; a failed gate fails the job either way.
+With `fail_on_gate`, a commit that fails its gate fails the job with exit status `3`, even with
+`fail_on_error: false`. An upload that did not land fails it with `1`, unless `fail_on_error: false` turns that into
+a warning.
 
 ## Without the orb
 
@@ -176,8 +192,8 @@ jobs:
 | `codecov/upload` parameter | `gocov/upload` | Notes |
 |---|---|---|
 | `token` | `token` | Both take the *name* of the variable that holds the token: `CODECOV_TOKEN` by default there, `GOCOV_TOKEN` here. |
-| `files` | `files` | Comma-separated, globs allowed. Reports that should add up each get a step of their own, with its own [part](parts.md). |
-| `flags` | `part` | One part per step. |
+| `files` | `files` | Comma-separated, globs allowed. |
+| `flags` | `part` | One [part](parts.md) per step: reports that should add up each get a step of their own. |
 | `fail_on_error` (default `false`) | `fail_on_error` (default `true`) | A failed gocov upload fails the step unless you turn this off. |
 | `slug`, `sha`, `branch`, `pr` | — | Detected from CircleCI's variables. |
 
