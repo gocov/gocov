@@ -36,7 +36,7 @@ PY
   sed -n 's/^tag=//p' "$work/out"
 }
 
-for spec in action:gocov-action pipe:upload-pipe component:gitlab-component; do
+for spec in action:gocov-action pipe:upload-pipe component:gitlab-component orb:circleci-orb; do
   kind=${spec%%:*} repo=${spec#*:}
   echo "--- $repo"
   before=$fails
@@ -46,11 +46,12 @@ for spec in action:gocov-action pipe:upload-pipe component:gitlab-component; do
     pipe) pin=$(sed -n 's/^ARG GOCOV_VERSION=\(v[0-9][0-9.]*\) *$/\1/p' "$src/Dockerfile") ;;
     action) pin=$(sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' "$src/action.yml") ;;
     component) pin=$(sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' "$src/templates/upload.yml") ;;
+    orb) pin=$(sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' "$src/src/commands/upload.yml") ;;
   esac
   latest=$(git -C "$src" tag --list | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
   major=${latest%%.*} rest=${latest#*.}
   want="$major.$(( ${rest%%.*} + 1 )).0"
-  prefix=; [ "$kind" = action ] && prefix=v
+  prefix=; case $kind in action | orb) prefix=v ;; esac
 
   # A bump to a CLI release newer than any real one.
   d="$work/$kind.bump"

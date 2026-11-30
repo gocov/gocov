@@ -86,10 +86,11 @@ model. GitHub and GitLab were each added this way — new formats or S3 storage 
 
 ## Releasing
 
-A gocov release lands in four repositories. The CLI is tagged here, which builds the binaries and publishes the
+A gocov release lands in five repositories. The CLI is tagged here, which builds the binaries and publishes the
 release; [gocov-action](https://github.com/gocov/gocov-action) pins the CLI version its users download;
-[upload-pipe](https://github.com/gocov/upload-pipe) bakes the same version into the Bitbucket pipe image; and
-[gitlab-component](https://github.com/gocov/gitlab-component) pins it in the GitLab CI/CD Catalog component.
+[upload-pipe](https://github.com/gocov/upload-pipe) bakes the same version into the Bitbucket pipe image;
+[gitlab-component](https://github.com/gocov/gitlab-component) pins it in the GitLab CI/CD Catalog component; and
+[circleci-orb](https://github.com/gocov/circleci-orb) pins it in the CircleCI orb.
 
 ### Commit subjects
 
@@ -132,25 +133,35 @@ on a PR rather than a tag that has to be burned.
 
 Once the production deploy is green, the release build opens a bump PR in each wrapper (the edits are
 `scripts/bump-wrapper.sh`, which CI runs against the real wrappers on every push), authored by the cross-repo App
-(installed on exactly those three repos), so no wrapper ships a CLI newer than the hosted server: gocov-action's pins
+(installed on exactly those four repos), so no wrapper ships a CLI newer than the hosted server: gocov-action's pins
 the CLI its `action.yml` installs; upload-pipe's bakes the CLI into the image and bumps `pipe.yml` and the CHANGELOG;
-gitlab-component's bumps the `version` default in `templates/upload.yml`, the README and the CHANGELOG. Each PR
+gitlab-component's bumps the `version` default in `templates/upload.yml`, the README and the CHANGELOG; circleci-orb's
+bumps the `version` default in `src/commands/upload.yml`, the README and the CHANGELOG. Each PR
 carries the `release` label, and merging it **is** that wrapper's release: a `tag-on-release-merge` workflow tags the
-merge commit (the three work alike: the bump PR writes the next minor after the wrapper's newest tag as the top
-`## X.Y.Z` heading of its `CHANGELOG.md`, the workflow tags that version — `v`-prefixed for the action, as GitHub
-Actions expects, bare for the pipe and the component, as Docker Hub and the CI/CD Catalog expect — and each wrapper's
-GitHub release carries that changelog entry as its notes) and runs that repo's release workflow — the action's release
-moves `v1`, the pipe's builds the multi-arch image for Docker Hub, the component's mirrors the tag to gitlab.com,
-where the project's own pipeline creates the release the CI/CD Catalog lists. The release build queues each bump PR
+merge commit (the four work alike: the bump PR writes the next minor after the wrapper's newest tag as the top
+`## X.Y.Z` heading of its `CHANGELOG.md`, the workflow tags that version — `v`-prefixed for the action and the orb, as
+GitHub Actions and the orb's publishing pipeline expect, bare for the pipe and the component, as Docker Hub and the
+CI/CD Catalog expect — and each wrapper's GitHub release carries that changelog entry as its notes) and runs that
+repo's release — the action's moves `v1`, the pipe's builds the multi-arch image for Docker Hub, the component's
+mirrors the tag to gitlab.com, where the project's own pipeline creates the release the CI/CD Catalog lists, and the
+orb's is CircleCI's pipeline on the tag, which runs the orb's tests again and publishes that version to the orb
+registry. The release build queues each bump PR
 for auto-merge, so it merges itself once the checks its repo's `main` requires have passed — each wrapper's checks
-install the new CLI and upload with it — and a wrapper whose `main` requires no checks is left for a human, with a
-warning. So a full release across all four repos is one PR merge; between the gocov release
+install the new CLI and upload with it, the orb's on CircleCI, which reports them to GitHub as commit statuses — and a
+wrapper whose `main` requires no checks is left for a human, with a
+warning. So a full release across all five repos is one PR merge; between the gocov release
 and the wrapper merges, `verify-release` reports the wrappers as behind, which is true.
 
 The mirrors are the seams. The pipe's tag workflow pushes Bitbucket only when the
 `BITBUCKET_MIRROR_USERNAME`/`BITBUCKET_MIRROR_APP_PASSWORD` secrets are set, the component's pushes gitlab.com only
 when `GITLAB_MIRROR_TOKEN` is, and both warn instead of failing when they are not — the Atlassian catalog reads the
 Bitbucket repo and the GitLab catalog reads the gitlab.com project, so verify-release checks the tags landed there.
+
+The orb's seam is CircleCI itself. Nothing in GitHub publishes it: the tag only starts CircleCI's pipeline, and the
+publish job there reads `CIRCLE_TOKEN` from the `orb-publishing` context — a personal API token of an owner of the
+CircleCI organization, which CircleCI lets live a year at most. When it expires, or the pipeline fails on the tag, the
+tag exists and the registry still serves the old version; verify-release reads the publish job's status on the
+tag, and the registry, for that reason.
 
 ### Where the version is written down
 
@@ -180,11 +191,13 @@ scripts/verify-release.sh v0.12.0    # a specific one
 
 It confirms that the ten binaries and `checksums.txt` are on the release, that the checksums cover every binary and
 that the release and the server image carry a build provenance attestation from this repository, that this repo's
-snippets and all three wrappers name the released CLI, that `gocov-action@v1` resolves to the newest action release,
+snippets and all four wrappers name the released CLI, that `gocov-action@v1` resolves to the newest action release,
 that the pipe image is on Docker Hub and the server image on GHCR for both architectures, and that both images
 actually report the right version when opened, with each architecture's variant holding a binary built for that
 architecture. It also checks the pipe's tag reached Bitbucket and the component's tag and release reached gitlab.com —
-those repos release through two remotes, and a tag that lands on only one publishes nothing on the other silently.
+those repos release through two remotes, and a tag that lands on only one publishes nothing on the other silently —
+and that CircleCI's publish job succeeded on the orb's newest tag, with the orb registry's newest `gocov/gocov`
+being that tag and installing the released CLI.
 For the newest release it also checks that "latest" followed the deploy: the GitHub release is marked Latest and the
 server image's `X.Y` and `latest` tags are the same digest as its `vX.Y.Z`, both of which `deploy.yml` moves only once
 app.gocov.dev runs the release — so a deploy that failed shows up here. It
