@@ -259,6 +259,13 @@ func circleBuild(env envFunc) buildInfo {
 		Branch: env("CIRCLE_BRANCH"),
 		PRID:   env("CIRCLE_PR_NUMBER"),
 	}
+	// A fork's build goes under "pull/N" whatever CircleCI calls it. That
+	// is CircleCI's own name for it on GitHub; where it keeps the fork's
+	// branch name instead, a fork's "main" would read as the repo's own
+	// default branch, which the server takes off its pull request.
+	if n := env("CIRCLE_PR_NUMBER"); n != "" && !strings.HasPrefix(b.Branch, "pull/") {
+		b.Branch = "pull/" + n
+	}
 	if m := circlePRURLRe.FindStringSubmatch(env("CIRCLE_PULL_REQUEST")); m != nil {
 		b.PRID = m[1]
 	}

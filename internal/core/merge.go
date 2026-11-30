@@ -204,9 +204,14 @@ func defaultBuild(repo *store.Repo, branch, prID string) bool {
 // still holds open after it closed — which would make the default
 // branch's only build a PR's and take the commit out of the trend, the
 // badge and every baseline. Leaving the PR aside is safe on CircleCI
-// alone: it names the builds of a fork's pull requests "pull/N", so the
-// default branch's name there is the repo's own branch, where the other
-// CIs report a fork's namesake under the same name.
+// alone: the build of a fork's pull request arrives from there as
+// "pull/N" — CircleCI's own name for it on GitHub, and the CLI's where
+// CircleCI keeps the fork's branch name — so the default branch's name is
+// the repo's own branch, where the other CIs report a fork's namesake
+// under the same name. The provider is the uploader's word, which is
+// enough from a token's holder, who names the branch and the pull request
+// as freely; for an upload that has no token the transport states it
+// itself.
 func buildPR(repo *store.Repo, branch, prID, ciProvider string) string {
 	if ciProvider == "circleci" && branch != "" && branch == repo.DefaultBranch {
 		return ""

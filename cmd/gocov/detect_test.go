@@ -207,6 +207,20 @@ func TestDetectBuild(t *testing.T) {
 			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "pull/42", PRID: "42"},
 		},
 		{
+			// Where CircleCI keeps the fork's own branch name, the build
+			// still goes under "pull/N": a fork's "main" is not the repo's.
+			name: "circleci forked pull request under the fork's branch name",
+			env: map[string]string{
+				"CIRCLECI":              "true",
+				"CIRCLE_REPOSITORY_URL": "git@bitbucket.org:acme/widgets.git",
+				"CIRCLE_SHA1":           "abc123",
+				"CIRCLE_BRANCH":         "main",
+				"CIRCLE_PR_NUMBER":      "42",
+				"CIRCLE_PULL_REQUEST":   "https://bitbucket.org/acme/widgets/pull-requests/42",
+			},
+			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "pull/42", PRID: "42"},
+		},
+		{
 			// A URL that does not end in a number names no pull request.
 			name: "circleci pull request url without a number",
 			env: map[string]string{
