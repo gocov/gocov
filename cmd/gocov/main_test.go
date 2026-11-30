@@ -73,7 +73,8 @@ func TestUploadExitStatus(t *testing.T) {
 		// in place of the live server's.
 		canned string
 		want   int
-		// wantErr starts the line main prints after "gocov: ".
+		// wantErr starts the line main prints after "gocov: "; against a
+		// canned response, whose reasons are known, it is the whole line.
 		wantErr string
 	}{
 		{name: "gate failed with -fail-on-gate", failOnGate: true, token: "tok", profile: below,
@@ -123,8 +124,16 @@ func TestUploadExitStatus(t *testing.T) {
 			if got := exitStatus(err); got != tt.want {
 				t.Errorf("exit status = %d (run: %v), want %d", got, err, tt.want)
 			}
-			if tt.wantErr != "" && (err == nil || !strings.HasPrefix(err.Error(), tt.wantErr)) {
-				t.Errorf("run error = %v, want it to start with %q", err, tt.wantErr)
+			var line string
+			if err != nil {
+				line = err.Error()
+			}
+			switch {
+			case tt.wantErr == "":
+			case tt.canned != "" && line != tt.wantErr:
+				t.Errorf("run error = %q, want %q", line, tt.wantErr)
+			case tt.canned == "" && !strings.HasPrefix(line, tt.wantErr):
+				t.Errorf("run error = %q, want it to start with %q", line, tt.wantErr)
 			}
 		})
 	}
