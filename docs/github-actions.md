@@ -1,6 +1,54 @@
 # GitHub Actions
 
-Add [`gocov/gocov-action`](https://github.com/marketplace/actions/gocov-coverage-upload) after your test step:
+Add [`gocov/gocov-action`](https://github.com/marketplace/actions/gocov-coverage-upload) after your test step and
+grant the job `id-token: write`; it needs no secret at all:
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+steps:
+  - run: go test ./... -covermode=atomic -coverprofile=coverage.out
+  - uses: gocov/gocov-action@v1
+    with:
+      files: coverage.out
+```
+
+The one prerequisite: the repository's workspace (its GitHub org or user) is registered on gocov and
+[connected](connecting.md) through the gocov GitHub App. The repository itself needs no setup — its first upload
+registers it.
+
+- **No toolchain needed.** The action downloads the pinned CLI binary for the runner and verifies its checksum, so the
+  same lines work whatever language your tests are written in — only the `files:` path changes.
+  [Languages & formats](languages.md) lists what each test tool writes.
+- **Everything is auto-detected**: commit, branch, repo and PR number, including the PR head SHA on `pull_request`
+  runs.
+- `files` takes a comma-separated list and globs.
+
+## Uploading without a token
+
+On your own repository's `push` and same-repo pull request builds, the uploader asks GitHub for a short-lived, signed
+identity token that proves which repository the run belongs to; the server verifies it against GitHub and accepts the
+upload. Nothing to create in the settings UI, nothing to paste, nothing to rotate.
+
+The workspace connection it relies on also posts the PR comment and check run: OIDC replaces only the *upload* token,
+and publishing still goes through that App identity, so the reported status looks exactly like a token upload (it is
+**not** marked unverified).
+
+A few things follow from how the identity token works:
+
+- The token's audience is bound to your gocov server, so a token minted for another service can't be replayed
+  here. When self-hosting, set the action's `server` input (the CLI's `-server`) so the audience matches your
+  instance.
+- A pasted `GOCOV_TOKEN` always takes precedence, so an existing setup is never surprised. Without one the uploader
+  uses OIDC when the job has the `id-token` permission, and on a pull request run with neither,
+  [tokenless fork-PR verification](#fork-pull-requests).
+- A rejected OIDC upload never fails the build: the job logs the reason and exits 0.
+
+## Using an upload token instead
+
+If you'd rather use a secret, set `GOCOV_TOKEN` as an **organization secret** (or a repository secret) holding your
+workspace's [upload token](getting-started.md), and pass it to the action:
 
 ```yaml
 - run: go test ./... -covermode=atomic -coverprofile=coverage.out
@@ -10,57 +58,14 @@ Add [`gocov/gocov-action`](https://github.com/marketplace/actions/gocov-coverage
     token: ${{ secrets.GOCOV_TOKEN }}
 ```
 
-Set `GOCOV_TOKEN` as an **organization secret** (or a repository secret) holding your workspace's
-[upload token](getting-started.md).
-
-That's the whole setup:
-
-- **No toolchain needed.** The action downloads the pinned CLI binary for the runner and verifies its checksum, so the
-  same three lines work whatever language your tests are written in — only the `files:` path changes.
-  [Languages & formats](languages.md) lists what each test tool writes.
-- **Everything is auto-detected**: commit, branch, repo and PR number, including the PR head SHA on `pull_request`
-  runs.
-- `files` takes a comma-separated list and globs.
-
-## Uploading without a token
-
-On your own repository's `push` and same-repo pull request builds you can drop the `GOCOV_TOKEN` secret
-altogether. Grant the workflow the `id-token: write` permission and the uploader asks GitHub for a
-short-lived, signed identity token that proves which repository the run belongs to; the server verifies it
-against GitHub and accepts the upload. Nothing to create in the settings UI, nothing to paste, nothing to
-rotate.
-
-```yaml
-permissions:
-  contents: read
-  id-token: write
-steps:
-  - run: go test ./... -covermode=atomic -coverprofile=coverage.out
-  - run: go run github.com/gocov/gocov/cmd/gocov@latest upload coverage.out
-```
-
-The repository's workspace (its GitHub org or user) must already be registered on gocov and
-[connected](connecting.md) through the gocov GitHub App — the same connection that posts the PR comment and
-check run. The repository itself needs no setup: its first OIDC upload registers it, exactly as a token upload
-would. OIDC replaces only the *upload* token; publishing still goes through that App identity, so the reported
-status looks exactly like a token upload (it is **not** marked unverified).
-
-A few things follow from how the identity token works:
-
-- The token's audience is bound to your gocov server, so a token minted for another service can't be replayed
-  here. When self-hosting, pass `-server`/`$GOCOV_SERVER` so the audience matches your instance.
-- If the `id-token` permission is missing, the uploader falls back to a pasted `GOCOV_TOKEN`, then to
-  [tokenless fork-PR verification](#fork-pull-requests) — the precedence never surprises an existing setup.
-- A rejected OIDC upload never fails the build: the job logs the reason and exits 0.
-
-The pasted-token setup above keeps working unchanged; OIDC is simply the recommended way to start a new repo.
+The job then needs no `id-token` permission.
 
 ## Options
 
 | input           | meaning                                                                                      |
 |-----------------|----------------------------------------------------------------------------------------------|
 | `files`         | coverage file(s) to upload — comma-separated, globs allowed                                  |
-| `token`         | the workspace upload token                                                                   |
+| `token`         | the workspace upload token; leave it out when the job [uploads via OIDC](#uploading-without-a-token) |
 | `part`          | names one slice of a matrix or multi-job build — see [Parts](parts.md)                       |
 | `ignore`        | glob patterns for files to leave out, comma-separated or one per line — see [Ignoring files](ignoring-files.md) |
 | `server`        | only when self-hosting: your instance's URL. On the hosted service the server is implicit    |
@@ -82,6 +87,17 @@ the job logs the reason and exits 0.
 ## Without the action
 
 On a runner that already has Go, the CLI also runs straight from source — no marketplace dependency:
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+steps:
+  - run: go test ./... -covermode=atomic -coverprofile=coverage.out
+  - run: go run github.com/gocov/gocov/cmd/gocov@latest upload coverage.out
+```
+
+With an upload token instead, pass the secret to the step:
 
 ```yaml
 - run: go run github.com/gocov/gocov/cmd/gocov@latest upload coverage.out
