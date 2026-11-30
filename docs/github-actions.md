@@ -43,7 +43,8 @@ A few things follow from how the identity token works:
 - A pasted `GOCOV_TOKEN` always takes precedence, so an existing setup is never surprised. Without one the uploader
   uses OIDC when the job has the `id-token` permission, and on a pull request run with neither,
   [tokenless fork-PR verification](#fork-pull-requests).
-- A rejected OIDC upload never fails the build: the job logs the reason and exits 0.
+- A rejected OIDC upload never fails the build: the job logs the reason and exits 0, except under
+  [`fail-on-gate`](#blocking-merges-on-coverage).
 
 ## Using an upload token instead
 
@@ -116,6 +117,10 @@ the [coverage gate](coverage-gate.md) block merges, require `gocov` or `gocov co
 The upload step can also fail on the gate itself, connected or not: with `fail-on-gate: true` a commit that fails its
 gate fails the job, a [fork's pull request](#fork-pull-requests) included. Pair it with `fail-on-error: false` and an
 upload that does not land only warns, while the gate still stops the job.
+
+Under `fail-on-gate` a refused OIDC upload counts as an upload that failed, since its gate went unchecked;
+`fail-on-error` decides whether it fails the job or warns. A fork PR's tokenless upload that is refused still never
+fails the job.
 
 ```yaml
 - uses: gocov/gocov-action@v1

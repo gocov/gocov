@@ -49,7 +49,8 @@ The project's workspace (its GitLab group) must already be registered on gocov a
 GitLab — the same connection that posts the commit status and merge-request note. The project itself needs no
 setup: its first OIDC upload registers it, exactly as a token upload would. OIDC replaces only the upload token;
 publishing still goes through that connection. A pasted `GOCOV_TOKEN` always takes precedence, so existing setups are untouched, and a rejected
-OIDC upload logs the reason and exits 0 rather than failing the build.
+OIDC upload logs the reason and exits 0 rather than failing the build, except under
+[`fail-on-gate`](#blocking-merges-on-coverage).
 
 Without the component, declare the entry yourself — it must be named `GOCOV_ID_TOKEN`, and the `aud` must equal
 your gocov server's URL (`https://app.gocov.dev` on the hosted service, your instance's URL when self-hosting):
@@ -119,7 +120,8 @@ merge request. To make the [coverage gate](coverage-gate.md) block merges, refer
 **Settings → Merge requests → Status checks**.
 
 The upload job can also fail on the gate itself, connected or not: with `fail-on-gate: true` a commit that fails its
-gate fails the job with exit status `3`, where an upload that does not land exits `1`. To let the pipeline pass over an
+gate fails the job with exit status `3`, where an upload that does not land exits `1` — a refused OIDC upload
+included, since its gate went unchecked. To let the pipeline pass over an
 upload that did not land and still stop on the gate, allow only exit code `1` on the job, under the name it has in
 your pipeline:
 

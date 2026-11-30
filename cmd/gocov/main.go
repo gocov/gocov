@@ -56,6 +56,16 @@ const exitGateFailed = 3
 // does not hang on how the server words its verdict.
 var errGateFailed = errors.New("coverage gate failed")
 
+// exitGateUnchecked is the exit status, under -fail-on-gate, of a
+// secret-less upload that did not land: its gate went unchecked. Not 1, so
+// a wrapper can still let it pass where a refusal is expected, as on a
+// fork's pull request.
+const exitGateUnchecked = 4
+
+// errGateUnchecked marks the error run returns for the exitGateUnchecked
+// case. The line that says why the upload did not land is already printed.
+var errGateUnchecked = errors.New("coverage gate not checked: the upload did not land")
+
 func main() {
 	err := run(os.Args[1:])
 	if err != nil {
@@ -65,13 +75,16 @@ func main() {
 }
 
 // exitStatus is the process's exit status for what run returned: 0 for no
-// error, exitGateFailed for a failed gate, 1 for everything else.
+// error, exitGateFailed for a failed gate, exitGateUnchecked for one that
+// could not be checked, 1 for everything else.
 func exitStatus(err error) int {
-	if err == nil {
+	switch {
+	case err == nil:
 		return 0
-	}
-	if errors.Is(err, errGateFailed) {
+	case errors.Is(err, errGateFailed):
 		return exitGateFailed
+	case errors.Is(err, errGateUnchecked):
+		return exitGateUnchecked
 	}
 	return 1
 }
@@ -110,7 +123,7 @@ func run(args []string) error {
 	part := fs.String("part", cfg.Part, "name this slice of the commit's coverage (e.g. backend, frontend) when uploading from separate CI jobs (or $GOCOV_PART)")
 	ignorePats := patternList{patterns: ignore.Parse(cfg.Ignore)}
 	fs.Var(&ignorePats, "ignore", "leave files matching this pattern out of the report, e.g. 'cmd/preview/**' or '*_mock.go'; repeatable or comma-separated (or $GOCOV_IGNORE)")
-	failOnGate := fs.Bool("fail-on-gate", false, fmt.Sprintf("exit with status %d when the server reports a failed coverage gate (an upload that fails exits 1)", exitGateFailed))
+	failOnGate := fs.Bool("fail-on-gate", false, fmt.Sprintf("exit with status %d when the coverage gate fails, and %d when an upload sent without a token does not land (other failed uploads exit 1)", exitGateFailed, exitGateUnchecked))
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -216,12 +229,17 @@ func run(args []string) error {
 	if err != nil {
 		if mode != "" {
 			// A secret-less build must never break over coverage plumbing:
-			// one readable line with the server's reason, exit 0.
+			// one readable line with the server's reason, exit 0. Unless
+			// the step was asked to be the gate, which it then did not
+			// check.
 			verb := "failed"
 			if _, ok := errors.AsType[*serverError](err); ok {
 				verb = "rejected"
 			}
 			fmt.Fprintf(os.Stderr, "gocov: %s upload %s — %v\n", mode, verb, err)
+			if *failOnGate {
+				return errGateUnchecked
+			}
 			return nil
 		}
 		return err

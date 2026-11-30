@@ -47,10 +47,12 @@ func newGatedServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// TestUploadExitStatus pins the exit status a CI wrapper reads: a failed
-// gate under -fail-on-gate has its own, and the flag changes nothing else —
-// not a passing gate, not an upload error, not the secret-less rule that a
-// refused upload never fails the build.
+// TestUploadExitStatus pins the exit status a CI wrapper reads. Under
+// -fail-on-gate a failed gate has its own, and so has a secret-less upload
+// that did not land, whose gate went unchecked; the flag changes nothing
+// else — not a passing gate, not an upload error. Without it the
+// secret-less rule stands: an upload that does not land never fails the
+// build.
 func TestUploadExitStatus(t *testing.T) {
 	const (
 		below = "mode: set\nexample.com/m/a.go:1.1,2.2 4 1\nexample.com/m/a.go:3.1,4.2 1 0\n" // 80%
@@ -98,7 +100,10 @@ func TestUploadExitStatus(t *testing.T) {
 		{name: "unreadable profile with -fail-on-gate", failOnGate: true, token: "tok", profile: "not a coverage profile\n",
 			want: 1, wantErr: "could not detect the coverage format"},
 		{name: "refused secret-less upload with -fail-on-gate", failOnGate: true, oidc: "bb.jwt.token", profile: below,
-			want: 0},
+			want: exitGateUnchecked, wantErr: "coverage gate not checked: the upload did not land"},
+		{name: "refused secret-less upload without the flag", oidc: "bb.jwt.token", profile: below, want: 0},
+		{name: "secret-less upload to an unreachable server with -fail-on-gate", failOnGate: true, oidc: "bb.jwt.token",
+			profile: below, serverDown: true, want: exitGateUnchecked},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

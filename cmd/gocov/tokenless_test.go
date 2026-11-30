@@ -179,6 +179,12 @@ func TestRunTokenlessRejectionExitsZero(t *testing.T) {
 		t.Fatalf("tokenless rejection failed the build: %v", err)
 	}
 
+	// Under -fail-on-gate the step is the gate, which the refusal left
+	// unchecked: its own exit status, not a pass.
+	if got := exitStatus(run([]string{"upload", "-fail-on-gate", profPath})); got != exitGateUnchecked {
+		t.Errorf("tokenless rejection under -fail-on-gate: exit status = %d, want %d", got, exitGateUnchecked)
+	}
+
 	// The same refusal with a token stays a hard error.
 	t.Setenv("GOCOV_TOKEN", "wrong")
 	if err := run([]string{"upload", profPath}); err == nil {

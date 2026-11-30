@@ -34,7 +34,7 @@ server alongside any other resource servers the pipeline already targets.
 
 The workspace connection it relies on also posts the build status and Code Insights report: OIDC replaces only the
 upload token, and publishing still goes through that connection. A rejected OIDC upload logs the reason and exits 0
-rather than failing the build.
+rather than failing the build, except under [`FAIL_ON_GATE`](#blocking-merges-on-coverage).
 
 ## Using an upload token instead
 
@@ -95,6 +95,9 @@ the repo's merge checks — a FAILED status then blocks the PR.
 The pipe can also fail its step on the gate itself, connected or not: with `FAIL_ON_GATE` a commit that fails its gate
 fails the step. Pair it with `FAIL_ON_ERROR: "false"` and an upload that does not land only warns, while the gate still
 stops the step.
+
+Under `FAIL_ON_GATE` a refused OIDC upload counts as an upload that failed, since its gate went unchecked;
+`FAIL_ON_ERROR` decides whether it fails the step or warns.
 
 ```yaml
 - pipe: docker://gocov/upload-pipe:0
