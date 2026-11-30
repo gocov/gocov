@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# What actually shipped? One command, four repos, two registries, two
+# What actually shipped? One command, five repos, two registries, three
 # catalogs.
 #
 # A gocov release is not finished when the tag is cut. The CLI's binaries
 # have to be on the release, the action has to pin the new CLI and its
 # floating v1 has to point at the new action, the pipe image has to be on
 # Docker Hub for both architectures with the new CLI baked in, the pipe's
-# tag has to exist on *both* of its remotes, and the GitLab component has
+# tag has to exist on *both* of its remotes, the GitLab component has
 # to pin the new CLI, reach its gitlab.com mirror and be released to the
-# CI/CD Catalog there. And once it is live, "latest" has to follow it: the
+# CI/CD Catalog there, and the CircleCI orb has to pin the new CLI and be
+# published to the orb registry. And once it is live, "latest" has to follow it: the
 # GitHub release marked Latest and the server image's floating X.Y and
 # latest tags, which deploy.yml moves only after the deploy. Checked by
 # hand until now — which is how the pipe
@@ -17,7 +18,7 @@
 #
 # Every check reads the published world over the network: GitHub releases
 # and tags, the default branches, the Docker registry, Bitbucket's and
-# GitLab's tag lists. Nothing here trusts the working tree, because the
+# GitLab's tag lists, CircleCI's orb registry. Nothing here trusts the working tree, because the
 # working tree is not what users get.
 #
 # Usage:
@@ -40,6 +41,8 @@ PIPE_BITBUCKET=gocov/upload-pipe
 SERVER_IMAGE=gocov/gocov-server
 COMPONENT_REPO=gocov/gitlab-component
 COMPONENT_GITLAB=gocov/gocov   # the mirror, where the CI/CD Catalog entry lives
+ORB_REPO=gocov/circleci-orb
+ORB_SLUG=gocov/gocov           # namespace/orb, as `orbs:` in a CircleCI config names it
 # The first release whose workflow attested its assets and image. Older
 # tags legitimately have no provenance, so the check is skipped for them
 # rather than failing a scheduled run that verifies an older release.
@@ -67,7 +70,7 @@ newest=$(gh release list --repo "$CLI_REPO" --limit 30 --exclude-drafts --exclud
 tag=${1:-$newest}
 [ -n "$tag" ] || { echo "verify-release: could not read the newest $CLI_REPO release" >&2; exit 2; }
 
-echo "verify-release: checking gocov $tag across four repos"
+echo "verify-release: checking gocov $tag across five repos"
 
 # Reads one file from a repo at a ref. Prints nothing and returns 1 when
 # the file or the ref is missing, so callers can report that themselves.
@@ -370,6 +373,67 @@ else
   else
     bad "gitlab.com/$COMPONENT_GITLAB has no release $comp_tag" \
       "the mirror pipeline's release job did not run or failed"
+  fi
+fi
+
+# ---------------------------------------------------------------- orb --
+head2 "$ORB_REPO"
+
+# The CircleCI orb is released by a tag on its GitHub repo, which
+# CircleCI's pipeline tests and then publishes to the orb registry. The
+# tag is only the intent: `orbs: gocov: gocov/gocov@1` resolves in the
+# registry, and a tag whose pipeline did not publish leaves every user on
+# the old CLI. So both are read.
+orb_tag=$(gh api "repos/$ORB_REPO/tags" --jq '.[].name' 2>/dev/null |
+  grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+if [ -z "$orb_tag" ]; then
+  bad "could not read $ORB_REPO tags"
+else
+  ok "latest orb tag is $orb_tag"
+
+  released_pin=$(contents "$ORB_REPO" src/commands/upload.yml "$orb_tag" |
+    sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p')
+  if [ "$released_pin" = "$tag" ]; then
+    ok "orb $orb_tag pins CLI $tag"
+  else
+    bad "orb $orb_tag pins CLI ${released_pin:-<none found>}, not $tag" \
+      "users on $ORB_SLUG@1 are getting ${released_pin:-an unknown CLI}"
+  fi
+
+  main_pin=$(contents "$ORB_REPO" src/commands/upload.yml main |
+    sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p')
+  if [ "$main_pin" = "$tag" ]; then
+    ok "orb main pins CLI $tag"
+  else
+    bad "orb main pins CLI ${main_pin:-<none found>}, not $tag" "the bump PR may be unmerged"
+  fi
+
+  # The registry's own answer: its newest version and the packed orb it
+  # serves for it, pin included. Asked of the endpoint CircleCI's CLI
+  # uses, which answers for a public orb without a token; it is not a
+  # documented API, so an answer that cannot be read is a skip.
+  published=$(curl -fsS -X POST https://circleci.com/graphql-unstable \
+    -H 'Content-Type: application/json' \
+    --data "{\"query\":\"{ orb(name: \\\"$ORB_SLUG\\\") { versions(count: 1) { version source } } }\"}" 2>/dev/null)
+  pub_version=$(echo "$published" | jq -r '.data.orb.versions[0].version // empty' 2>/dev/null)
+  pub_pin=$(echo "$published" | jq -r '.data.orb.versions[0].source // empty' 2>/dev/null |
+    sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' | head -1)
+  if [ -z "$pub_version" ]; then
+    skip "could not read $ORB_SLUG from CircleCI's orb registry" \
+      "the check needs circleci.com/graphql-unstable to answer as it did"
+  else
+    if [ "v$pub_version" = "$orb_tag" ]; then
+      ok "$ORB_SLUG@$pub_version is the newest version in the orb registry"
+    else
+      bad "the orb registry's newest $ORB_SLUG is $pub_version, not ${orb_tag#v}" \
+        "the tag's CircleCI pipeline did not publish: did it run, and did its tests pass?"
+    fi
+    if [ "$pub_pin" = "$tag" ]; then
+      ok "$ORB_SLUG@$pub_version installs CLI $tag"
+    else
+      bad "$ORB_SLUG@$pub_version installs CLI ${pub_pin:-<none found>}, not $tag" \
+        "this is what $ORB_SLUG@1 resolves to today"
+    fi
   fi
 fi
 

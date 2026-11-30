@@ -272,7 +272,7 @@ jobs:
           docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env logs || true
 
   # The wrappers follow the release, and the release checks itself:
-  # wrappers.yml opens the three bump PRs and then runs verify-release.
+  # wrappers.yml opens the four bump PRs and then runs verify-release.
   # Behind the deploy, so a wrapper never ships a CLI newer than the hosted
   # server. Its own workflow so that, when a deploy fails after its
   # rollout, the rest can be dispatched by hand for the tag instead of
