@@ -134,6 +134,13 @@ func run(args []string) error {
 	if fs.NArg() == 0 {
 		return errors.New("usage: gocov upload [flags] <coverage file>...")
 	}
+	// Flag parsing stops at the first file, so a flag behind it would be
+	// opened as one more coverage file.
+	for _, arg := range fs.Args()[1:] {
+		if strings.HasPrefix(arg, "-") {
+			return fmt.Errorf("%s comes after a coverage file: flags go before the files (a file of that name is ./%s)", arg, arg)
+		}
+	}
 	if err := ignore.Validate(ignorePats.patterns); err != nil {
 		return err
 	}

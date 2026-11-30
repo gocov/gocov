@@ -338,20 +338,26 @@ func checkoutPrefix(paths []string, top string) string {
 	return ""
 }
 
-// reportPrefix is checkoutPrefix over a raw report of format f,
-// with the checkout from git; any failure yields "", leaving the server's
-// suffix matching to line paths up. Inside a submodule the checkout is the
+// checkoutTop asks git for the checkout report paths are measured against,
+// and is "" when git cannot say. Inside a submodule the checkout is the
 // superproject's, since that is the repo the diff paths are relative to.
-func reportPrefix(f profile.Format, data []byte, git gitFunc) string {
-	paths, err := f.FilePaths(bytes.NewReader(data))
-	if err != nil || len(paths) == 0 {
-		return ""
-	}
+func checkoutTop(git gitFunc) string {
 	top, err := git("rev-parse", "--show-superproject-working-tree")
 	if err != nil || top == "" {
 		if top, err = git("rev-parse", "--show-toplevel"); err != nil {
 			return ""
 		}
+	}
+	return top
+}
+
+// reportPrefix is checkoutPrefix over a raw report of format f, with the
+// checkout as checkoutTop found it; any failure yields "", leaving the
+// server's suffix matching to line paths up.
+func reportPrefix(f profile.Format, data []byte, top string) string {
+	paths, err := f.FilePaths(bytes.NewReader(data))
+	if err != nil || len(paths) == 0 {
+		return ""
 	}
 	return checkoutPrefix(paths, top)
 }

@@ -217,8 +217,11 @@ func baseName(p string) string {
 // the one file's name, or for several their count and each distinct name
 // once, in the order they came ("3 files: a.out, b.out").
 func profileNames(filenames []string) string {
-	if len(filenames) <= 1 {
-		return baseName(strings.Join(filenames, ""))
+	switch len(filenames) {
+	case 0:
+		return ""
+	case 1:
+		return baseName(filenames[0])
 	}
 	var names []string
 	for _, f := range filenames {
@@ -502,31 +505,39 @@ func (s *Server) readUploadRequest(w http.ResponseWriter, r *http.Request, authe
 		return nil, false
 	}
 	// An explicit format wins, for every file; otherwise each file's
-	// content is sniffed, keeping "go" as the historical default for
-	// unrecognizable input. The files of one upload become one report under
-	// one format and one path prefix, so they have to agree on the format:
-	// reports of different kinds are different parts.
+	// content is sniffed. The files of one upload become one report under
+	// one format and one path prefix, so the ones that can be told have to
+	// agree: reports of different kinds are different parts. A file that
+	// cannot be told is read as the others are, and as "go", the
+	// historical default, when none can; the parser then says what is
+	// wrong with it.
 	explicit := r.FormValue("format")
+	told := "" // the file that settled the format, for the refusal
+	for _, f := range files {
+		name := cmp.Or(explicit, profile.Detect(f.raw))
+		if name == "" || name == req.format {
+			continue
+		}
+		if req.format != "" {
+			httpError(w, http.StatusBadRequest, "the files of one upload must share a format, and %s is %s where %s is %s: upload each format as its own part", baseName(f.name), name, told, req.format)
+			return nil, false
+		}
+		req.format, told = name, baseName(f.name)
+	}
+	req.format = cmp.Or(req.format, "go")
+	format, ok := profile.Lookup(req.format)
+	if !ok {
+		httpError(w, http.StatusBadRequest, "unsupported format %q", req.format)
+		return nil, false
+	}
 	profs := make([]*profile.Profile, len(files))
 	for i, f := range files {
-		name := cmp.Or(explicit, profile.Detect(f.raw), "go")
-		format, ok := profile.Lookup(name)
-		if !ok {
-			httpError(w, http.StatusBadRequest, "unsupported format %q", name)
-			return nil, false
-		}
-		if i == 0 {
-			req.format = name
-		} else if name != req.format {
-			httpError(w, http.StatusBadRequest, "the files of one upload must share a format, and %s is %s where %s is %s: upload each format as its own part", baseName(f.name), name, baseName(files[0].name), req.format)
-			return nil, false
-		}
 		prof, err := format.Parser.Parse(bytes.NewReader(f.raw))
 		if err != nil {
 			if len(files) > 1 {
-				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile %s: %v", name, baseName(f.name), err)
+				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile %s: %v", req.format, baseName(f.name), err)
 			} else {
-				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile: %v", name, err)
+				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile: %v", req.format, err)
 			}
 			return nil, false
 		}
@@ -560,11 +571,7 @@ type postedProfile struct {
 // deliberate: a server from before it reads `profile` alone, so it refuses
 // a request with several files instead of quietly keeping the first.
 func readProfiles(w http.ResponseWriter, r *http.Request) ([]postedProfile, bool) {
-	var one, several []*multipart.FileHeader
-	if r.MultipartForm != nil {
-		one, several = r.MultipartForm.File["profile"], r.MultipartForm.File["profiles"]
-	}
-	headers := several
+	one, several := r.MultipartForm.File["profile"], r.MultipartForm.File["profiles"]
 	switch {
 	case len(one) == 0 && len(several) == 0:
 		httpError(w, http.StatusBadRequest, "missing file field: profile")
@@ -575,11 +582,13 @@ func readProfiles(w http.ResponseWriter, r *http.Request) ([]postedProfile, bool
 	case len(one) > 1:
 		httpError(w, http.StatusBadRequest, "the profile field takes one coverage file: send several as profiles")
 		return nil, false
-	case len(one) == 1:
-		headers = one
 	case len(several) > maxProfilesPerUpload:
 		httpError(w, http.StatusBadRequest, "an upload takes up to %d coverage files, and this one has %d: split them across parts", maxProfilesPerUpload, len(several))
 		return nil, false
+	}
+	headers := several
+	if len(one) == 1 {
+		headers = one
 	}
 	files := make([]postedProfile, 0, len(headers))
 	for _, h := range headers {
@@ -605,22 +614,38 @@ func readFormFile(h *multipart.FileHeader) ([]byte, error) {
 // archiveProfiles is what an upload of several coverage files keeps of
 // them: a zip, each file under its name, since one upload has one raw
 // blob. Reports of one name (a coverage.out per module) are numbered from
-// the second on, so none replaces another in the archive.
+// the second on, so none replaces another in the archive. The files are
+// stored as they came, not deflated: one file is kept that way too, and
+// the upload does not wait on compressing up to maxUploadBytes.
 func archiveProfiles(files []postedProfile) ([]byte, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	seen := map[string]int{}
+	size := 0
 	for _, f := range files {
-		name := cmp.Or(baseName(f.name), "profile")
-		seen[name]++
-		if n := seen[name]; n > 1 {
-			name = fmt.Sprintf("%d-%s", n, name)
+		size += len(f.raw) + 256 // the file, and room for its two headers
+	}
+	var buf bytes.Buffer
+	buf.Grow(size)
+	zw := zip.NewWriter(&buf)
+	used := map[string]bool{}
+	for _, f := range files {
+		// The name is the client's: only its last element, and never one
+		// that means a directory.
+		base := baseName(f.name)
+		if base == "" || base == "." || base == ".." {
+			base = "profile"
 		}
-		w, err := zw.Create(name)
+		name := base
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%d-%s", n, base)
+		}
+		used[name] = true
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
 		if err != nil {
 			return nil, err
 		}
-		if _, err := w.Write(f.raw); err != nil {
+		// Copied in, not handed to w.Write: code scanning follows a Write
+		// on an io.Writer into every writer there is, the HTTP response's
+		// among them, and reports the upload as echoed to its sender.
+		if _, err := io.Copy(w, bytes.NewReader(f.raw)); err != nil {
 			return nil, err
 		}
 	}

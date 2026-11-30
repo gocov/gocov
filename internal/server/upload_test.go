@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1034,42 +1033,6 @@ const (
 	lcovA     = "TN:\nSF:src/a.js\nDA:1,1\nDA:2,0\nend_of_record\n"
 )
 
-// postedFile is one file field of a test upload: the form field it goes
-// in, the name the client gives it, and its content.
-type postedFile struct{ field, name, body string }
-
-// doUploadFiles posts an upload carrying the given file fields, in order.
-func doUploadFiles(t *testing.T, f *fixture, token string, fields map[string]string, files ...postedFile) *httptest.ResponseRecorder {
-	t.Helper()
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	for k, v := range fields {
-		if err := mw.WriteField(k, v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, file := range files {
-		fw, err := mw.CreateFormFile(file.field, file.name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.WriteString(fw, file.body); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := mw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", &buf)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	rec := httptest.NewRecorder()
-	f.srv.ServeHTTP(rec, req)
-	return rec
-}
-
 // zipEntries reads an archive into name → content, failing on a repeat.
 func zipEntries(t *testing.T, data []byte) map[string]string {
 	t.Helper()
@@ -1198,8 +1161,11 @@ func TestUploadOneFileIsUnchanged(t *testing.T) {
 // archive, and the provenance names the file once.
 func TestUploadSeveralFilesOfOneName(t *testing.T) {
 	f := newFixture(t, nil)
+	// The third name is the one the second file would be numbered to, and
+	// the last is no file name at all: the client chooses these.
 	rec := doUploadFiles(t, f, "secret-token", map[string]string{"commit": "c1"},
-		postedFile{"profiles", "coverage.out", profileA}, postedFile{"profiles", "coverage.out", profileB})
+		postedFile{"profiles", "coverage.out", profileA}, postedFile{"profiles", "coverage.out", profileB},
+		postedFile{"profiles", "2-coverage.out", profileA2}, postedFile{"profiles", "sub/..", profileA})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
 	}
@@ -1207,16 +1173,17 @@ func TestUploadSeveralFilesOfOneName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Meta.ProfileName != "2 files: coverage.out" {
+	if u.Meta.ProfileName != "4 files: coverage.out, 2-coverage.out, .." {
 		t.Errorf("profile name = %q", u.Meta.ProfileName)
 	}
 	raw, err := f.blobs.Get(t.Context(), u.RawBlobKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"coverage.out": profileA, "2-coverage.out": profileB}
+	want := map[string]string{"coverage.out": profileA, "2-coverage.out": profileB,
+		"2-2-coverage.out": profileA2, "profile": profileA}
 	if entries := zipEntries(t, raw); fmt.Sprint(entries) != fmt.Sprint(want) {
-		t.Errorf("archive = %v, want both files", entries)
+		t.Errorf("archive = %v, want every file under a name of its own", entries)
 	}
 }
 
@@ -1244,6 +1211,12 @@ func TestUploadSeveralFilesRefused(t *testing.T) {
 		{"one file that does not parse", []postedFile{{"profiles", "a.out", profileA}, {"profiles", "broken.out", "mode: set\nexample.com/m/a.go:nonsense 1 1\n"}},
 			http.StatusUnprocessableEntity, "parsing go profile broken.out"},
 		{"no file at all", nil, http.StatusBadRequest, "missing file field: profile"},
+		// A file whose format cannot be told is read as the others are,
+		// and refused for what it is, not as a report of another format.
+		{"one file that is no report", []postedFile{{"profiles", "lcov.info", lcovA}, {"profiles", "empty.info", "\n"}, {"profiles", "b.info", lcovA}},
+			http.StatusUnprocessableEntity, "parsing lcov profile empty.info"},
+		{"formats that differ behind a file that is no report", []postedFile{{"profiles", "empty.out", "\n"}, {"profiles", "lcov.info", lcovA}, {"profiles", "a.out", profileA}},
+			http.StatusBadRequest, "a.out is go where lcov.info is lcov"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, nil)

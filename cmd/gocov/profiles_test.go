@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +44,27 @@ func writeFiles(t *testing.T, files map[string]string) string {
 		}
 	}
 	return dir
+}
+
+// fileFieldServer stands in for an upload endpoint: it notes the file
+// fields of every request, each as "field=filename" in the order sent, and
+// leaves the answer to respond.
+func fileFieldServer(t *testing.T, respond http.HandlerFunc) (*httptest.Server, *[]string) {
+	t.Helper()
+	var fields []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+		}
+		for _, field := range slices.Sorted(maps.Keys(r.MultipartForm.File)) {
+			for _, h := range r.MultipartForm.File[field] {
+				fields = append(fields, field+"="+h.Filename)
+			}
+		}
+		respond(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &fields
 }
 
 // Several files given to one `gocov upload` are one upload: the server
@@ -81,22 +104,13 @@ func TestUploadSeveralFilesEndToEnd(t *testing.T) {
 // alone. Sent several, it finds none and says so; the CLI says what that
 // means and what to do, in place of the server's words.
 func TestUploadSeveralFilesToAnOlderServer(t *testing.T) {
-	var fields []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseMultipartForm(1 << 20); err != nil {
-			t.Error(err)
+	srv, fields := fileFieldServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if _, _, err := r.FormFile("profile"); err == nil {
+			t.Error("the older server was handed a profile field, and would have kept that one file")
 		}
-		for name := range r.MultipartForm.File {
-			fields = append(fields, name)
-		}
-		if _, _, err := r.FormFile("profile"); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "missing file field: profile"})
-			return
-		}
-		t.Error("the older server was handed a profile field, and would have kept that one file")
-	}))
-	defer srv.Close()
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "missing file field: profile"})
+	})
 	noGitHubIDToken(t)
 
 	dir := writeFiles(t, map[string]string{"a.out": goProfileA, "b.out": goProfileB})
@@ -105,31 +119,32 @@ func TestUploadSeveralFilesToAnOlderServer(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "takes one coverage file per upload") || exitStatus(err) != 1 {
 		t.Errorf("run = %v (exit %d), want the one-file-per-upload message and exit 1", err, exitStatus(err))
 	}
-	if len(fields) != 1 || fields[0] != "profiles" {
-		t.Errorf("file fields sent = %v, want only profiles", fields)
+	if want := []string{"profiles=a.out", "profiles=b.out"}; !slices.Equal(*fields, want) {
+		t.Errorf("file fields sent = %v, want %v", *fields, want)
 	}
 }
 
 // One file still travels as `profile`, the field every server reads.
 func TestUploadOneFileKeepsItsField(t *testing.T) {
-	var fields []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseMultipartForm(1 << 20); err != nil {
-			t.Error(err)
-		}
-		for name, headers := range r.MultipartForm.File {
-			fields = append(fields, name+"="+headers[0].Filename)
-		}
+	srv, fields := fileFieldServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"id":1,"total_pct":100,"covered_stmts":4,"total_stmts":4,"gate_failed":false}`))
-	}))
-	defer srv.Close()
+	})
 	if _, err := upload(uploadRequest{Server: srv.URL, Token: "tok", Format: "go",
 		Profiles: []profileFile{{Name: "coverage.out", Data: []byte(goProfileA)}}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(fields) != 1 || fields[0] != "profile=coverage.out" {
-		t.Errorf("file fields sent = %v, want profile=coverage.out", fields)
+	if want := []string{"profile=coverage.out"}; !slices.Equal(*fields, want) {
+		t.Errorf("file fields sent = %v, want %v", *fields, want)
+	}
+}
+
+// Flag parsing stops at the first file, so a flag written behind it is
+// refused by name and never opened as a coverage file.
+func TestUploadRefusesFlagsAfterTheFiles(t *testing.T) {
+	err := run([]string{"upload", "-commit", "abc123", "coverage.out", "-part", "backend"})
+	if err == nil || !strings.Contains(err.Error(), "-part comes after a coverage file") {
+		t.Errorf("run = %v, want the flag named as misplaced", err)
 	}
 }
 

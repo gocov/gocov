@@ -42,7 +42,7 @@ func loadProfiles(paths []string, format, pathPrefix, goMod string, git gitFunc,
 			read = append(read, clean)
 		}
 	}
-	for i, path := range read {
+	for _, path := range read {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, "", "", err
@@ -51,9 +51,7 @@ func loadProfiles(paths []string, format, pathPrefix, goMod string, git gitFunc,
 		if is == "" {
 			return nil, "", "", fmt.Errorf("could not detect the coverage format of %s: pass -format %s", path, strings.Join(profile.Names(), "|"))
 		}
-		if i == 0 {
-			resolved = is
-		} else if is != resolved {
+		if resolved = cmp.Or(resolved, is); is != resolved {
 			return nil, "", "", fmt.Errorf("%s is %s where %s is %s: the files of one upload share a format, so upload each format with its own -part", path, is, read[0], resolved)
 		}
 		files = append(files, profileFile{Name: filepath.Base(path), Data: data})
@@ -71,9 +69,10 @@ func loadProfiles(paths []string, format, pathPrefix, goMod string, git gitFunc,
 			prefix = ""
 		}
 	case known && f.AbsolutePaths:
-		prefix = reportPrefix(f, files[0].Data, git)
+		top := checkoutTop(git)
+		prefix = reportPrefix(f, files[0].Data, top)
 		for _, file := range files[1:] {
-			if reportPrefix(f, file.Data, git) != prefix {
+			if reportPrefix(f, file.Data, top) != prefix {
 				prefix = ""
 				break
 			}

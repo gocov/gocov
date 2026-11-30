@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -203,11 +202,7 @@ func writeProfile(t *testing.T) string {
 // and returns its path.
 func writeProfileOf(t *testing.T, content string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "coverage.out")
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return filepath.Join(writeFiles(t, map[string]string{"coverage.out": content}), "coverage.out")
 }
 
 // noGitHubIDToken neutralizes GitHub's id-token env, which a CI job running

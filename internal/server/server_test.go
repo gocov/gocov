@@ -72,7 +72,22 @@ func newFixture(t *testing.T, connected map[string]string) *fixture {
 	return &fixture{srv: New(cfg), store: st, blobs: blobs, forge: ff, repo: repo}
 }
 
+// postedFile is one file field of an upload request.
+type postedFile struct{ field, name, body string }
+
+// multipartUpload is an upload request's body with one coverage.out in
+// the `profile` field, or with no file at all for an empty profileBody.
 func multipartUpload(t *testing.T, fields map[string]string, profileBody string) (*bytes.Buffer, string) {
+	t.Helper()
+	if profileBody == "" {
+		return multipartFiles(t, fields)
+	}
+	return multipartFiles(t, fields, postedFile{"profile", "coverage.out", profileBody})
+}
+
+// multipartFiles is an upload request's body carrying the given file
+// fields, in order.
+func multipartFiles(t *testing.T, fields map[string]string, files ...postedFile) (*bytes.Buffer, string) {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -81,12 +96,12 @@ func multipartUpload(t *testing.T, fields map[string]string, profileBody string)
 			t.Fatal(err)
 		}
 	}
-	if profileBody != "" {
-		fw, err := mw.CreateFormFile("profile", "coverage.out")
+	for _, file := range files {
+		fw, err := mw.CreateFormFile(file.field, file.name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := io.WriteString(fw, profileBody); err != nil {
+		if _, err := io.WriteString(fw, file.body); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -99,6 +114,17 @@ func multipartUpload(t *testing.T, fields map[string]string, profileBody string)
 func doUpload(t *testing.T, f *fixture, token string, fields map[string]string, profileBody string) *httptest.ResponseRecorder {
 	t.Helper()
 	body, contentType := multipartUpload(t, fields, profileBody)
+	return postUpload(f, token, body, contentType)
+}
+
+// doUploadFiles posts an upload carrying the given file fields, in order.
+func doUploadFiles(t *testing.T, f *fixture, token string, fields map[string]string, files ...postedFile) *httptest.ResponseRecorder {
+	t.Helper()
+	body, contentType := multipartFiles(t, fields, files...)
+	return postUpload(f, token, body, contentType)
+}
+
+func postUpload(f *fixture, token string, body *bytes.Buffer, contentType string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", body)
 	req.Header.Set("Content-Type", contentType)
 	if token != "" {

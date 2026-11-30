@@ -211,7 +211,8 @@ type UploadMeta struct {
 	ProfileBytes  int64  `json:"profile_bytes,omitzero"`   // raw profile size, of every file together
 	// ProfileCount is how many coverage files the upload carried when it
 	// was more than one: they were merged into its one report, and its raw
-	// blob is a zip of them rather than a profile.
+	// blob is a zip of them rather than a profile. Counted by the server,
+	// never read from a request field: the download is served by it.
 	ProfileCount  int   `json:"profile_count,omitzero"`
 	ProcessMillis int64 `json:"process_millis,omitzero"` // server processing time
 	// Tokenless marks an upload authenticated by workflow-run
