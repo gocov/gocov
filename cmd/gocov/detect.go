@@ -242,11 +242,13 @@ var circlePRURLRe = regexp.MustCompile(`/(\d+)/?$`)
 // circleBuild reads CircleCI environment variables. CircleCI builds repos
 // on any forge and names the pull request by its URL, so the id is the
 // number that URL ends in; CIRCLE_PR_NUMBER, which only builds of forked
-// pull requests carry, answers when there is no URL. Repo is the clone
-// URL's slug, and stays empty for the projects CircleCI gives no clone URL
-// so that detectBuild's git fallback answers: CIRCLE_PROJECT_USERNAME and
-// CIRCLE_PROJECT_REPONAME are two names, which cannot spell a repo in a
-// nested GitLab group.
+// pull requests carry, answers when there is no URL. The default branch's
+// own build gets a URL too when that branch is the head of a pull request;
+// the server, which knows the default branch, leaves it aside there. Repo
+// is the clone URL's slug, and stays empty for the projects CircleCI gives
+// no clone URL so that detectBuild's git fallback answers:
+// CIRCLE_PROJECT_USERNAME and CIRCLE_PROJECT_REPONAME are two names, which
+// cannot spell a repo in a nested GitLab group.
 func circleBuild(env envFunc) buildInfo {
 	if env("CIRCLECI") == "" {
 		return buildInfo{}

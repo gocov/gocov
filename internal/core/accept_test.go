@@ -91,6 +91,49 @@ func TestAcceptStoresMergesAndReports(t *testing.T) {
 	}
 }
 
+// CircleCI hands the default branch's own build the URL of a pull request
+// that branch is the head of. The build stays the default branch's, its
+// commit in the trend and the baselines, where the same upload from a CI
+// whose "main" may be a fork's namesake stays the pull request's.
+func TestAcceptKeepsCircleCIDefaultBranchBuildsOffPullRequests(t *testing.T) {
+	p, st, repo := newPipeline(t, store.Gate{})
+	p.Blobs = blobmem.New()
+	ctx := t.Context()
+
+	for _, tc := range []struct {
+		commit, branch, provider string
+		wantPR                   string
+	}{
+		{"c1", "main", "circleci", ""},
+		{"c2", "feature/x", "circleci", "9"},
+		{"c3", "main", "github", "9"},
+		{"c4", "main", "", "9"},
+	} {
+		res, err := p.Accept(ctx, Submission{
+			Repo: repo, Commit: tc.commit, Branch: tc.branch, PRID: "9", Part: "default", Format: "go",
+			Raw: []byte("mode: set\n"), Profile: prof("a.go", 8, 10),
+			Meta: store.UploadMeta{CIProvider: tc.provider},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cr, err := st.CommitReport(ctx, repo.ID, tc.commit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Upload.PRID != tc.wantPR || cr.PRID != tc.wantPR || cr.Branch != tc.branch {
+			t.Errorf("%s on %s from %q: upload PR %q, report %s#%s, want PR %q on %s",
+				tc.commit, tc.branch, tc.provider, res.Upload.PRID, cr.Branch, cr.PRID, tc.wantPR, tc.branch)
+		}
+	}
+
+	// The repo with no default branch on record matches no branch, an
+	// upload without one included.
+	if got := buildPR(&store.Repo{}, "", "9", "circleci"); got != "9" {
+		t.Errorf("buildPR with no default branch = %q, want the PR kept", got)
+	}
+}
+
 // Ignore patterns — the repo's and the upload's together — drop files
 // before anything measures the profile, so the stored rows, the totals
 // and the merged report all agree, and the upload records how many went.

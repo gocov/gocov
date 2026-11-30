@@ -53,6 +53,9 @@ matters when CircleCI provides it:
   request gets its comment on the next push. CircleCI's
   [**Only build pull requests**](https://circleci.com/docs/guides/integration/pull-request-build-settings/) setting
   closes that gap: a branch then builds once it has a pull request, and the default branch still builds on every push.
+- **The default branch** never uploads as a pull request, even when CircleCI names one for it — it does whenever the
+  default branch is itself the head of a pull request, a release PR for instance. Its build keeps the branch's trend,
+  badge and baseline instead, so such a pull request gets no comment from CircleCI.
 - **GitLab** projects get no variable that names the merge request. Their uploads carry the commit's coverage and its
   status, without diff coverage; uploading from [GitLab CI](gitlab-ci.md) gives both. A project inside a subgroup
   also has to name itself, `upload -repo group/subgroup/project …`: CircleCI passes no path for it, and the checkout

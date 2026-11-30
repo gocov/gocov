@@ -197,6 +197,23 @@ func defaultBuild(repo *store.Repo, branch, prID string) bool {
 	return branch == repo.DefaultBranch && prID == ""
 }
 
+// buildPR is the pull request a submission's build belongs to: the one
+// the uploader named, except on a CircleCI build of the default branch.
+// CircleCI builds a branch once and hands that build the URL of a pull
+// request the branch is the head of — a release PR out of main, or one it
+// still holds open after it closed — which would make the default
+// branch's only build a PR's and take the commit out of the trend, the
+// badge and every baseline. Leaving the PR aside is safe on CircleCI
+// alone: it names the builds of a fork's pull requests "pull/N", so the
+// default branch's name there is the repo's own branch, where the other
+// CIs report a fork's namesake under the same name.
+func buildPR(repo *store.Repo, branch, prID, ciProvider string) string {
+	if ciProvider == "circleci" && branch != "" && branch == repo.DefaultBranch {
+		return ""
+	}
+	return prID
+}
+
 // partsDiff merges the diff coverage of a commit's parts, naming the
 // changed files they disagree on (diffcov.Merge); nil when none has any.
 func partsDiff(parts []*store.Upload) (*diffcov.Result, []string) {
