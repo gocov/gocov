@@ -291,7 +291,7 @@ type repoCommitDTO struct {
 
 type lastUploadDTO struct {
 	At         time.Time `json:"at"`
-	CIProvider string    `json:"ci_provider"` // "github", "gitlab", "bitbucket"; "" when unknown
+	CIProvider string    `json:"ci_provider"` // "github", "gitlab", "bitbucket", "circleci"; "" when unknown
 }
 
 // trendPointDTO is one point of the coverage trend, oldest first.

@@ -8,6 +8,7 @@
     ".": {
       "extra-files": [
         "docs/gitlab-ci.md",
+        "docs/circleci.md",
         "docs/ci-other.md",
         "docs/self-hosting.md",
         "internal/hosted/hosted.go",

@@ -37,6 +37,7 @@ const ciLabels: Record<string, string> = {
   github: "GitHub Actions",
   gitlab: "GitLab CI",
   bitbucket: "Bitbucket Pipelines",
+  circleci: "CircleCI",
 };
 
 /** The CI service an upload came from, by the provider code the API sends; "" for one it does not know. */

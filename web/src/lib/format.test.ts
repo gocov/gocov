@@ -55,10 +55,11 @@ test("sizes round to whole KB and one decimal of MB", () => {
 
 test("processing time, CI service and uploader kind read as words", () => {
   expect([412, 999, 1000, 1540].map(duration)).toEqual(["412 ms", "999 ms", "1.0 s", "1.5 s"]);
-  expect(["github", "gitlab", "bitbucket", "jenkins", ""].map(ciLabel)).toEqual([
+  expect(["github", "gitlab", "bitbucket", "circleci", "jenkins", ""].map(ciLabel)).toEqual([
     "GitHub Actions",
     "GitLab CI",
     "Bitbucket Pipelines",
+    "CircleCI",
     "",
     "",
   ]);

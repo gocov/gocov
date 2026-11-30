@@ -59,7 +59,7 @@ have the same thing — `oidc.audiences` on the step, an `id_tokens` entry (or t
 the card shows the snippet for your forge with everything filled in. The recipes for each CI and each language:
 
 - [GitHub Actions](github-actions.md) · [GitLab CI](gitlab-ci.md) · [Bitbucket Pipelines](bitbucket-pipelines.md) ·
-  [other CI systems](ci-other.md)
+  [CircleCI](circleci.md) · [other CI systems](ci-other.md)
 - [Languages & formats](languages.md) — what to upload from Jest, JaCoCo, pytest, PHPUnit, SimpleCov, …
 
 If your CI cannot mint identity tokens, or you would rather use a secret, the workspace has an **upload token**. It is

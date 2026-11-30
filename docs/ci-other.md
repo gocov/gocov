@@ -2,7 +2,7 @@
 
 gocov is not tied to any CI. Any environment that can run a shell command can upload: run your tests, download the
 CLI, `gocov upload` the report. Outside the CIs the CLI knows, repo, commit and branch fall back to `git`, or can be
-passed as [flags](cli.md).
+passed as [flags](cli.md). [CircleCI](circleci.md) has a page of its own, with the whole config.
 
 Set `GOCOV_TOKEN` in the environment (your workspace's [upload token](getting-started.md), as a secret) and, when
 self-hosting, `GOCOV_SERVER`.

@@ -135,9 +135,10 @@ func newCarriedPartDTOs(carried []core.CarriedPart) []carriedPartDTO {
 	return out
 }
 
-// knownCIProviders bounds the ci_provider field to the forges gocov knows,
-// so the value is safe to key display labels off.
-var knownCIProviders = map[string]bool{"github": true, "gitlab": true, "bitbucket": true}
+// knownCIProviders bounds the ci_provider field to the CI services the CLI
+// detects — the three forges' own, and CircleCI — so the value is safe to
+// key display labels off.
+var knownCIProviders = map[string]bool{"github": true, "gitlab": true, "bitbucket": true, "circleci": true}
 
 // buildUploadMeta assembles the upload's provenance from the request. The CLI
 // sends the source fields (uploader, CI run, commit subject and author) from

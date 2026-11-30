@@ -14,6 +14,7 @@ import (
 // value and nothing to drift.
 var pinnedIn = []string{
 	"../../docs/gitlab-ci.md",
+	"../../docs/circleci.md",
 	"../../docs/ci-other.md",
 	"../../docs/self-hosting.md",
 	"../../deploy/.env.example",
