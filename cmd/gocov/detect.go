@@ -234,14 +234,19 @@ func gitlabBuild(env envFunc) buildInfo {
 	}
 }
 
+// circlePRURLRe extracts the pull request id from CIRCLE_PULL_REQUEST,
+// which is the pull request's URL: ".../pull/42" on GitHub,
+// ".../pull-requests/42" on Bitbucket.
+var circlePRURLRe = regexp.MustCompile(`/(\d+)/?$`)
+
 // circleBuild reads CircleCI environment variables. CircleCI builds repos
-// on any forge and names the pull request by its URL — ".../pull/42" on
-// GitHub, ".../pull-requests/42" on Bitbucket — so the id is the URL's
-// last segment; CIRCLE_PR_NUMBER, which only builds of forked pull
-// requests carry, answers when there is no URL. The repo comes from the
-// clone URL where CircleCI gives one and from git otherwise:
-// CIRCLE_PROJECT_USERNAME and CIRCLE_PROJECT_REPONAME are two names, which
-// cannot spell a repo in a nested GitLab group.
+// on any forge and names the pull request by its URL, so the id is the
+// number that URL ends in; CIRCLE_PR_NUMBER, which only builds of forked
+// pull requests carry, answers when there is no URL. Repo is the clone
+// URL's slug, and stays empty for the projects CircleCI gives no clone URL
+// so that detectBuild's git fallback answers: CIRCLE_PROJECT_USERNAME and
+// CIRCLE_PROJECT_REPONAME are two names, which cannot spell a repo in a
+// nested GitLab group.
 func circleBuild(env envFunc) buildInfo {
 	if env("CIRCLECI") == "" {
 		return buildInfo{}
@@ -252,10 +257,8 @@ func circleBuild(env envFunc) buildInfo {
 		Branch: env("CIRCLE_BRANCH"),
 		PRID:   env("CIRCLE_PR_NUMBER"),
 	}
-	if _, id, ok := strings.CutLast(strings.TrimSuffix(env("CIRCLE_PULL_REQUEST"), "/"), "/"); ok {
-		if _, err := strconv.ParseUint(id, 10, 64); err == nil {
-			b.PRID = id
-		}
+	if m := circlePRURLRe.FindStringSubmatch(env("CIRCLE_PULL_REQUEST")); m != nil {
+		b.PRID = m[1]
 	}
 	return b
 }

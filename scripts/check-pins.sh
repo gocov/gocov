@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every install snippet gocov hands a user pins an exact CLI release: the
-# CI recipe docs (docs/gitlab-ci.md, docs/ci-other.md), the self-hosting
+# CI recipe docs (docs/gitlab-ci.md, docs/circleci.md, docs/ci-other.md), the self-hosting
 # guide and the compose .env carry the same download URLs and the same
 # `ver=` recipe, copied rather than shared, because they are separate
 # documents.

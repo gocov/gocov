@@ -11,7 +11,7 @@ name: release-please
 #
 #   git commit --allow-empty -m "chore: release 0.13.0" -m "Release-As: 0.13.0"
 #
-# The pins live in the CI recipe docs (gitlab-ci.md, ci-other.md), the
+# The pins live in the CI recipe docs (gitlab-ci.md, circleci.md, ci-other.md), the
 # onboarding template and the PinnedCLIVersion constant, wrapped in
 # x-release-please-start-version markers that sit outside the snippets
 # themselves — an HTML comment in the Markdown, a Go template comment in
