@@ -154,7 +154,8 @@ Bitbucket repo and the GitLab catalog reads the gitlab.com project, so verify-re
 
 ### Where the version is written down
 
-In the snippets a user copies — the CI recipes in [gitlab-ci](gitlab-ci.md) and [ci-other](ci-other.md) — plus the
+In the snippets a user copies — the CI recipes in [gitlab-ci](gitlab-ci.md), [circleci](circleci.md) and
+[ci-other](ci-other.md) — plus the
 `PinnedCLIVersion` constant in `internal/hosted`. The web UI is not one of the copies: it assembles its setup
 snippet in the browser from the version the API hands it, which is that constant. The Markdown cannot read a Go
 constant, so release-please rewrites those copies, guided by `x-release-please-start-version` markers (and a line

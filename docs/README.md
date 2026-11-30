@@ -13,7 +13,7 @@ Use the hosted service at [app.gocov.dev](https://app.gocov.dev/?ref=docs), or
 
 1. **[Getting started](getting-started.md)** — sign in, add one CI step, and coverage lands on your next push.
 2. **Wire up your CI** — [GitHub Actions](github-actions.md), [GitLab CI](gitlab-ci.md),
-   [Bitbucket Pipelines](bitbucket-pipelines.md), or [any other CI](ci-other.md).
+   [Bitbucket Pipelines](bitbucket-pipelines.md), [CircleCI](circleci.md), or [any other CI](ci-other.md).
 3. **[Your language](languages.md)** — the test command and upload line for each supported ecosystem.
 
 Coming from Codecov or Coveralls? [Migrating](migrating.md) maps their settings onto gocov's and gives the order

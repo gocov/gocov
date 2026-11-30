@@ -174,7 +174,7 @@ fi
 # copy: it writes its snippet from hosted.PinnedCLIVersion, which
 # hosted.go below carries.
 docs_stale=""
-for path in docs/gitlab-ci.md docs/ci-other.md docs/self-hosting.md internal/hosted/hosted.go; do
+for path in docs/gitlab-ci.md docs/circleci.md docs/ci-other.md docs/self-hosting.md internal/hosted/hosted.go; do
   body=$(contents "$CLI_REPO" "$path" main)
   if [ -z "$body" ]; then
     docs_stale="$docs_stale $path(unreadable)"

@@ -28,7 +28,7 @@ The job's short-lived identity token replaces the upload secret; a `GOCOV_TOKEN`
 mint one. The action downloads the CLI binary and checks its sha256, so there is no toolchain to install — the same
 lines work whatever your tests are written in; point `files` at whatever your test runner produced. Recipes for the
 rest:
-[GitLab CI](docs/gitlab-ci.md) · [Bitbucket Pipelines](docs/bitbucket-pipelines.md) ·
+[GitLab CI](docs/gitlab-ci.md) · [Bitbucket Pipelines](docs/bitbucket-pipelines.md) · [CircleCI](docs/circleci.md) ·
 [any other CI](docs/ci-other.md) · [languages & formats](docs/languages.md)
 
 From then on every push carries its own coverage: a status and delta on the commit, a diff-coverage comment on the
@@ -79,8 +79,8 @@ repository:
 - [Migrating from Codecov or Coveralls](docs/migrating.md) — the action inputs, `codecov.yml` and the Coveralls
   settings mapped onto gocov, and the order that keeps the old tool running until the numbers agree
 - Uploading from CI — [GitHub Actions](docs/github-actions.md), [GitLab CI](docs/gitlab-ci.md),
-  [Bitbucket Pipelines](docs/bitbucket-pipelines.md), [other CI systems](docs/ci-other.md),
-  [languages & formats](docs/languages.md)
+  [Bitbucket Pipelines](docs/bitbucket-pipelines.md), [CircleCI](docs/circleci.md),
+  [other CI systems](docs/ci-other.md), [languages & formats](docs/languages.md)
 - [Pull requests](docs/pull-requests.md) · [Connect your forge](docs/connecting.md) ·
   [Coverage gate](docs/coverage-gate.md) · [Parts](docs/parts.md) ·
   [Why coverage changed](docs/coverage-changed.md)

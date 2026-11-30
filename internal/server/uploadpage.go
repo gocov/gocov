@@ -213,7 +213,7 @@ type provenanceDTO struct {
 	ProfileName  string    `json:"profile_name"`
 	ProfileBytes int64     `json:"profile_bytes"` // 0 when not recorded
 	Format       string    `json:"format"`
-	CIProvider   string    `json:"ci_provider"` // "github", "gitlab", "bitbucket"; "" when unknown
+	CIProvider   string    `json:"ci_provider"` // "github", "gitlab", "bitbucket", "circleci"; "" when unknown
 	CIRunURL     string    `json:"ci_run_url"`
 	Uploader     string    `json:"uploader"`
 	UploaderKind string    `json:"uploader_kind"` // "cli", "action"; "" when unknown

@@ -19,7 +19,7 @@ release bump and the newest version in the set is right; if the split is even or
 newest version has no matching `gocov/gocov` release tag, ask before editing. Then
 fix the stragglers and re-run until green. What to know while editing:
 
-- The pinned snippets in `docs/gitlab-ci.md`, `docs/ci-other.md` and `docs/self-hosting.md`
+- The pinned snippets in `docs/gitlab-ci.md`, `docs/circleci.md`, `docs/ci-other.md` and `docs/self-hosting.md`
   sit between `x-release-please-start-version` / `x-release-please-end` markers, and
   release-please rewrites them on the next release. Change the version inside the
   markers only; never move or remove the markers.

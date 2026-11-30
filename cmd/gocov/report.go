@@ -139,8 +139,9 @@ func fetchReport(q reportQuery, env envFunc, git gitFunc, doer httpDoer) ([]byte
 }
 
 // detectForge names the forge the repo lives on: the CI the CLI runs in,
-// else the host of the origin remote. "" when neither says, as on a
-// self-managed GitLab — -forge answers that.
+// else the host of the clone URL CircleCI passes its jobs or of the origin
+// remote. "" when neither says, as on a self-managed GitLab — -forge
+// answers that.
 func detectForge(env envFunc, git gitFunc) string {
 	switch {
 	case env("GITHUB_ACTIONS") == "true":
@@ -150,9 +151,14 @@ func detectForge(env envFunc, git gitFunc) string {
 	case env("GITLAB_CI") == "true":
 		return "gitlab"
 	}
-	remote, err := git("remote", "get-url", "origin")
-	if err != nil {
-		return ""
+	// CIRCLE_* variables count only beside the CIRCLECI marker, as in
+	// circleBuild. A git that fails answers "", which matches no host.
+	var remote string
+	if env("CIRCLECI") != "" {
+		remote = env("CIRCLE_REPOSITORY_URL")
+	}
+	if remote == "" {
+		remote, _ = git("remote", "get-url", "origin")
 	}
 	for host, forge := range map[string]string{"github.com": "github", "gitlab.com": "gitlab", "bitbucket.org": "bitbucket"} {
 		if strings.Contains(remote, host) {

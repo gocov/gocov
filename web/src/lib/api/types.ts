@@ -206,7 +206,7 @@ export interface RepoSummary {
   commit: { upload_id: number; sha: string; at: string; branch: string; pr_id: string; is_default: boolean };
   covered_stmts: number;
   total_stmts: number;
-  /** ci_provider is a code ("github", "gitlab", "bitbucket"); "" when unknown. */
+  /** ci_provider is a code ("github", "gitlab", "bitbucket", "circleci"); "" when unknown. */
   last_upload: { at: string; ci_provider: string } | null;
 }
 
@@ -270,7 +270,7 @@ export interface Provenance {
   /** 0 when not recorded. */
   profile_bytes: number;
   format: string;
-  /** "github", "gitlab", "bitbucket"; "" when unknown. */
+  /** "github", "gitlab", "bitbucket", "circleci"; "" when unknown. */
   ci_provider: string;
   ci_run_url: string;
   uploader: string;

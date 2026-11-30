@@ -25,6 +25,7 @@ nav = [
     { "GitHub Actions" = "github-actions.md" },
     { "GitLab CI" = "gitlab-ci.md" },
     { "Bitbucket Pipelines" = "bitbucket-pipelines.md" },
+    { CircleCI = "circleci.md" },
     { "Other CI systems" = "ci-other.md" },
     { "Languages & formats" = "languages.md" },
   ] },

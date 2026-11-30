@@ -8,13 +8,13 @@ gocov version
 ```
 
 The CLI uploads one coverage file per invocation, auto-detecting everything it can: the format from the file's
-content, and repo, commit, branch and PR id from Bitbucket Pipelines, GitHub Actions or GitLab CI environment
-variables, falling back to `git`.
+content, and repo, commit, branch and PR id from Bitbucket Pipelines, GitHub Actions, GitLab CI or CircleCI
+environment variables, falling back to `git`.
 
 ## Installing
 
 - [GitHub Actions](github-actions.md) and [Bitbucket Pipelines](bitbucket-pipelines.md) have wrappers that install it
-  for you.
+  for you; [CircleCI](circleci.md) has the whole step to copy.
 - Prebuilt binaries for every platform are on
   [GitHub Releases](https://github.com/gocov/gocov/releases) — see [Other CI systems](ci-other.md) for a pinned,
   checksum-verified download recipe.

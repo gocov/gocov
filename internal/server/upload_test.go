@@ -760,6 +760,13 @@ func TestBuildUploadMeta(t *testing.T) {
 	if m.UploaderKind != "action" || m.CIProvider != "github" || m.CIRunURL == "" {
 		t.Errorf("ci fields wrong: %+v", m)
 	}
+
+	// CircleCI is not a forge, but it is a CI service the CLI names.
+	r.Form.Set("ci_provider", "circleci")
+	r.Form.Set("ci_run_url", "https://circleci.com/gh/acme/widgets/9")
+	if m := buildUploadMeta(r, "coverage.out", 1, 0); m.CIProvider != "circleci" || m.CIRunURL == "" {
+		t.Errorf("circleci fields wrong: %+v", m)
+	}
 }
 
 func TestBuildUploadMetaRejectsBadInput(t *testing.T) {

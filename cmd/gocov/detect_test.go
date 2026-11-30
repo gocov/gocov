@@ -160,6 +160,99 @@ func TestDetectBuild(t *testing.T) {
 			want: buildInfo{Commit: "deadbeef"},
 		},
 		{
+			// CircleCI names the pull request by URL; the id is its last
+			// segment, and the repo comes from the clone URL.
+			name: "circleci pull request build",
+			env: map[string]string{
+				"CIRCLECI":              "true",
+				"CIRCLE_REPOSITORY_URL": "git@github.com:acme/widgets.git",
+				"CIRCLE_SHA1":           "abc123",
+				"CIRCLE_BRANCH":         "feature/x",
+				"CIRCLE_PULL_REQUEST":   "https://github.com/acme/widgets/pull/42",
+			},
+			git:  map[string]string{"rev-parse HEAD": "should-not-be-used"},
+			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "feature/x", PRID: "42"},
+		},
+		{
+			name: "circleci bitbucket pull request url",
+			env: map[string]string{
+				"CIRCLECI":              "true",
+				"CIRCLE_REPOSITORY_URL": "git@bitbucket.org:acme/widgets.git",
+				"CIRCLE_SHA1":           "abc123",
+				"CIRCLE_BRANCH":         "feature/x",
+				"CIRCLE_PULL_REQUEST":   "https://bitbucket.org/acme/widgets/pull-requests/7",
+			},
+			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "feature/x", PRID: "7"},
+		},
+		{
+			name: "circleci branch build has no pull request",
+			env: map[string]string{
+				"CIRCLECI":              "true",
+				"CIRCLE_REPOSITORY_URL": "git@github.com:acme/widgets.git",
+				"CIRCLE_SHA1":           "abc123",
+				"CIRCLE_BRANCH":         "main",
+			},
+			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "main"},
+		},
+		{
+			// Builds of forked pull requests carry the number on its own.
+			name: "circleci forked pull request number",
+			env: map[string]string{
+				"CIRCLECI":              "true",
+				"CIRCLE_REPOSITORY_URL": "git@github.com:acme/widgets.git",
+				"CIRCLE_SHA1":           "abc123",
+				"CIRCLE_BRANCH":         "pull/42",
+				"CIRCLE_PR_NUMBER":      "42",
+			},
+			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "pull/42", PRID: "42"},
+		},
+		{
+			// Where CircleCI keeps the fork's own branch name, the build
+			// still goes under "pull/N": a fork's "main" is not the repo's.
+			name: "circleci forked pull request under the fork's branch name",
+			env: map[string]string{
+				"CIRCLECI":              "true",
+				"CIRCLE_REPOSITORY_URL": "git@bitbucket.org:acme/widgets.git",
+				"CIRCLE_SHA1":           "abc123",
+				"CIRCLE_BRANCH":         "main",
+				"CIRCLE_PR_NUMBER":      "42",
+				"CIRCLE_PULL_REQUEST":   "https://bitbucket.org/acme/widgets/pull-requests/42",
+			},
+			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "pull/42", PRID: "42"},
+		},
+		{
+			// A URL that does not end in a number names no pull request.
+			name: "circleci pull request url without a number",
+			env: map[string]string{
+				"CIRCLECI":              "true",
+				"CIRCLE_REPOSITORY_URL": "git@github.com:acme/widgets.git",
+				"CIRCLE_SHA1":           "abc123",
+				"CIRCLE_BRANCH":         "feature/x",
+				"CIRCLE_PULL_REQUEST":   "https://github.com/acme/widgets/pulls",
+			},
+			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "feature/x"},
+		},
+		{
+			// Projects CircleCI gives no clone URL (GitLab, GitHub App)
+			// take the repo from the checkout's remote.
+			name: "circleci without a repository url reads the remote",
+			env: map[string]string{
+				"CIRCLECI":      "true",
+				"CIRCLE_SHA1":   "abc123",
+				"CIRCLE_BRANCH": "main",
+			},
+			git:  map[string]string{"remote get-url origin": "https://gitlab.com/acme/widgets.git"},
+			want: buildInfo{Repo: "acme/widgets", Commit: "abc123", Branch: "main"},
+		},
+		{
+			// CIRCLE_* variables in a developer shell must not be trusted
+			// without the CIRCLECI marker.
+			name: "circle env ignored outside circleci",
+			env:  map[string]string{"CIRCLE_SHA1": "abc123", "CIRCLE_PULL_REQUEST": "https://github.com/acme/widgets/pull/42"},
+			git:  map[string]string{"rev-parse HEAD": "deadbeef"},
+			want: buildInfo{Commit: "deadbeef"},
+		},
+		{
 			name: "no env no git",
 			env:  map[string]string{},
 			git:  map[string]string{},
@@ -232,6 +325,19 @@ func TestDetectMeta(t *testing.T) {
 		}
 		got := detectMeta(env, git, "abc123")
 		if got.CIProvider != "gitlab" || got.CIRunURL != "https://gitlab.com/acme/widgets/-/jobs/9" {
+			t.Errorf("detectMeta() = %+v", got)
+		}
+	})
+
+	t.Run("circleci uses build url", func(t *testing.T) {
+		env := func(k string) string {
+			return map[string]string{
+				"CIRCLECI":         "true",
+				"CIRCLE_BUILD_URL": "https://circleci.com/gh/acme/widgets/9",
+			}[k]
+		}
+		got := detectMeta(env, git, "abc123")
+		if got.CIProvider != "circleci" || got.CIRunURL != "https://circleci.com/gh/acme/widgets/9" {
 			t.Errorf("detectMeta() = %+v", got)
 		}
 	})

@@ -83,6 +83,7 @@ type Result struct {
 func (p *Pipeline) Accept(ctx context.Context, sub Submission) (res *Result, err error) {
 	t := newAcceptTimings(sub.Started)
 	defer func() { p.logAccept(sub, t, res, err) }()
+	sub.PRID = buildPR(sub.Repo, sub.Branch, sub.PRID, sub.Meta.CIProvider)
 
 	// The client every forge surface below publishes through; nil when the
 	// repo's workspace has no connection.

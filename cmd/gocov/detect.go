@@ -36,8 +36,8 @@ type gitFunc func(args ...string) (string, error)
 type readFileFunc func(path string) ([]byte, error)
 
 // detectBuild resolves build metadata from the CI environment — Bitbucket
-// Pipelines, GitHub Actions or GitLab CI variables — falling back to git
-// for anything missing.
+// Pipelines, GitHub Actions, GitLab CI or CircleCI variables — falling
+// back to git for anything missing.
 func detectBuild(env envFunc, git gitFunc, ev githubEvent) buildInfo {
 	b := buildInfo{
 		Repo:   env("BITBUCKET_REPO_FULL_NAME"),
@@ -47,6 +47,7 @@ func detectBuild(env envFunc, git gitFunc, ev githubEvent) buildInfo {
 	}
 	b.fill(githubBuild(env, ev))
 	b.fill(gitlabBuild(env))
+	b.fill(circleBuild(env))
 	if b.Commit == "" {
 		if out, err := git("rev-parse", "HEAD"); err == nil {
 			b.Commit = out
@@ -101,6 +102,9 @@ func detectMeta(env envFunc, git gitFunc, commit string) metaInfo {
 		if origin := env("BITBUCKET_GIT_HTTP_ORIGIN"); origin != "" {
 			m.CIRunURL = origin + "/pipelines/results/" + env("BITBUCKET_BUILD_NUMBER")
 		}
+	case env("CIRCLECI") != "":
+		m.CIProvider = "circleci"
+		m.CIRunURL = env("CIRCLE_BUILD_URL")
 	}
 	return m
 }
@@ -228,6 +232,44 @@ func gitlabBuild(env envFunc) buildInfo {
 		Branch: cmp.Or(env("CI_COMMIT_BRANCH"), env("CI_MERGE_REQUEST_SOURCE_BRANCH_NAME")),
 		PRID:   env("CI_MERGE_REQUEST_IID"),
 	}
+}
+
+// circlePRURLRe extracts the pull request id from CIRCLE_PULL_REQUEST,
+// which is the pull request's URL: ".../pull/42" on GitHub,
+// ".../pull-requests/42" on Bitbucket.
+var circlePRURLRe = regexp.MustCompile(`/(\d+)/?$`)
+
+// circleBuild reads CircleCI environment variables. CircleCI builds repos
+// on any forge and names the pull request by its URL, so the id is the
+// number that URL ends in; CIRCLE_PR_NUMBER, which only builds of forked
+// pull requests carry, answers when there is no URL. The default branch's
+// own build gets a URL too when that branch is the head of a pull request;
+// the server, which knows the default branch, leaves it aside there. Repo
+// is the clone URL's slug, and stays empty for the projects CircleCI gives
+// no clone URL so that detectBuild's git fallback answers:
+// CIRCLE_PROJECT_USERNAME and CIRCLE_PROJECT_REPONAME are two names, which
+// cannot spell a repo in a nested GitLab group.
+func circleBuild(env envFunc) buildInfo {
+	if env("CIRCLECI") == "" {
+		return buildInfo{}
+	}
+	b := buildInfo{
+		Repo:   slugFromRemote(env("CIRCLE_REPOSITORY_URL")),
+		Commit: env("CIRCLE_SHA1"),
+		Branch: env("CIRCLE_BRANCH"),
+		PRID:   env("CIRCLE_PR_NUMBER"),
+	}
+	// A fork's build goes under "pull/N" whatever CircleCI calls it. That
+	// is CircleCI's own name for it on GitHub; where it keeps the fork's
+	// branch name instead, a fork's "main" would read as the repo's own
+	// default branch, which the server takes off its pull request.
+	if n := env("CIRCLE_PR_NUMBER"); n != "" && !strings.HasPrefix(b.Branch, "pull/") {
+		b.Branch = "pull/" + n
+	}
+	if m := circlePRURLRe.FindStringSubmatch(env("CIRCLE_PULL_REQUEST")); m != nil {
+		b.PRID = m[1]
+	}
+	return b
 }
 
 // remoteSlugRe extracts "workspace/repo" from SSH and HTTPS remote URLs:

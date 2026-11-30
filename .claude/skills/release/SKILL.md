@@ -91,7 +91,7 @@ User merges. Then `git checkout main && git pull`.
 ## Step 2 — The release PR
 
 release-please runs on the push to main and opens `chore(main): release <VERSION>` holding
-the version, the CHANGELOG entry, and the bumped pins (gitlab-ci.md, ci-other.md,
+the version, the CHANGELOG entry, and the bumped pins (gitlab-ci.md, circleci.md, ci-other.md,
 self-hosting.md, internal/hosted, deploy/.env.example). Watch for it:
 
 ```sh

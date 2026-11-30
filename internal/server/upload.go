@@ -135,9 +135,10 @@ func newCarriedPartDTOs(carried []core.CarriedPart) []carriedPartDTO {
 	return out
 }
 
-// knownCIProviders bounds the ci_provider field to the forges gocov knows,
-// so the value is safe to key display labels off.
-var knownCIProviders = map[string]bool{"github": true, "gitlab": true, "bitbucket": true}
+// knownCIProviders bounds the ci_provider field to the CI services the CLI
+// detects — the three forges' own, and CircleCI — so the value is safe to
+// key display labels off.
+var knownCIProviders = map[string]bool{"github": true, "gitlab": true, "bitbucket": true, "circleci": true}
 
 // buildUploadMeta assembles the upload's provenance from the request. The CLI
 // sends the source fields (uploader, CI run, commit subject and author) from
@@ -242,6 +243,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		// Server-set only: the flag drives the "unverified contributor
 		// upload" badge and must not be settable through a form field.
 		meta.Tokenless = true
+		// Nor is the CI service a form field here: what was verified is a
+		// GitHub Actions run, and the pipeline places a build by this
+		// field (core's buildPR), which an anonymous caller must not steer.
+		meta.CIProvider = "github"
 		// One accept per (run, attempt, part): first verified upload wins
 		// the triple, replays are refused. Claimed only after verification
 		// so an unverifiable request cannot squat a real run's slot.

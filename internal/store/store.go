@@ -203,7 +203,7 @@ type Upload struct {
 type UploadMeta struct {
 	Uploader      string `json:"uploader,omitempty"`       // e.g. "gocov v0.9.2"
 	UploaderKind  string `json:"uploader_kind,omitempty"`  // "cli" or "action"
-	CIProvider    string `json:"ci_provider,omitempty"`    // "github", "gitlab", "bitbucket"
+	CIProvider    string `json:"ci_provider,omitempty"`    // "github", "gitlab", "bitbucket", "circleci"
 	CIRunURL      string `json:"ci_run_url,omitempty"`     // link to the CI run
 	CommitMessage string `json:"commit_message,omitempty"` // first line of the commit message
 	CommitAuthor  string `json:"commit_author,omitempty"`  // commit author display name
