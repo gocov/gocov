@@ -79,7 +79,8 @@ trust that issuer before its uploads are accepted — see [self-hosting](self-ho
 | `server`        | only when self-hosting: your instance's URL. On the hosted service the server is implicit    |
 | `part`          | names one slice of a build split across jobs — see [Parts](parts.md)                         |
 | `ignore`        | glob patterns for files to leave out, comma-separated, on top of the repo's own — see [Ignoring files](ignoring-files.md) |
-| `allow-failure` | `true` lets the pipeline pass when the upload fails                                          |
+| `fail-on-gate`  | `true` fails the job, with exit status `3`, when the commit fails its [coverage gate](coverage-gate.md) — see [Blocking merges on coverage](#blocking-merges-on-coverage) |
+| `allow-failure` | `true` lets the pipeline pass when the upload job fails, over the upload or over the gate    |
 | `version`       | the gocov CLI release to download; the default is the one that component release was tested against |
 | `image`         | the image the upload job runs in                                                             |
 
@@ -116,3 +117,21 @@ coverage:
 With the workspace [connected](connecting.md), every upload sets a commit status and posts a diff-coverage note on the
 merge request. To make the [coverage gate](coverage-gate.md) block merges, reference the `gocov` commit status under
 **Settings → Merge requests → Status checks**.
+
+The upload job can also fail on the gate itself, connected or not: with `fail-on-gate: true` a commit that fails its
+gate fails the job with exit status `3`, where an upload that does not land exits `1`. To let the pipeline pass over an
+upload that did not land and still stop on the gate, allow only exit code `1` on the job, under the name it has in
+your pipeline:
+
+```yaml
+include:
+  - component: gitlab.com/gocov/gocov/upload@1
+    inputs:
+      files: coverage.out
+      needs: [test]
+      fail-on-gate: true
+
+gocov-upload:
+  allow_failure:
+    exit_codes: 1
+```
