@@ -29,9 +29,10 @@ Report in this order:
      the mirror push did not run; the Atlassian catalog reads Bitbucket.
    - **circleci-orb** — tag or main pins the old CLI: the orb's bump PR is unmerged
      (`gh pr list -R gocov/circleci-orb`); its checks are CircleCI's, shown on the PR
-     as `ci/circleci: …` statuses. Tag exists but the registry's newest version is
-     older: CircleCI's pipeline on the tag did not publish — it did not start, its
-     tests failed, or the `CIRCLE_TOKEN` in the `orb-publishing` context expired.
+     as `ci/circleci: …` statuses. The publish job not `success` on the tag, or the
+     registry's newest version older than the tag: CircleCI's pipeline on the tag
+     did not publish — it did not start, its tests failed, or the `CIRCLE_TOKEN` in
+     the `orb-publishing` context expired.
      Pushing the tag again by hand restarts it; a new token is the user's to create.
    - **docker.io / ghcr.io** — image missing an architecture or reporting an older
      version: the image build for that tag (`gh run list -R gocov/upload-pipe`, or

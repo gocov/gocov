@@ -43,6 +43,9 @@ COMPONENT_REPO=gocov/gitlab-component
 COMPONENT_GITLAB=gocov/gocov   # the mirror, where the CI/CD Catalog entry lives
 ORB_REPO=gocov/circleci-orb
 ORB_SLUG=gocov/gocov           # namespace/orb, as `orbs:` in a CircleCI config names it
+# The commit status of the job that publishes the orb, as CircleCI reports
+# it to GitHub: the job's name in the orb's .circleci/test-deploy.yml.
+ORB_PUBLISH_STATUS="ci/circleci: orb-tools/publish"
 # The first release whose workflow attested its assets and image. Older
 # tags legitimately have no provenance, so the check is skipped for them
 # rather than failing a scheduled run that verifies an older release.
@@ -145,7 +148,9 @@ else
     unsummed=""
     for a in $want; do
       [ "$a" = checksums.txt ] && continue
-      echo "$sums" | grep -qE "[[:space:]]\*?$a\$" || unsummed="$unsummed $a"
+      # A here-string, not a pipe: under pipefail, grep -q leaving at its
+      # first match can kill the echo feeding it and fail the pipeline.
+      grep -qE "[[:space:]]\*?$a\$" <<<"$sums" || unsummed="$unsummed $a"
     done
     if [ -n "$unsummed" ]; then
       bad "checksums.txt does not cover every binary" "missing:$unsummed"
@@ -383,8 +388,8 @@ head2 "$ORB_REPO"
 # CircleCI's pipeline tests and then publishes to the orb registry. The
 # tag is only the intent: `orbs: gocov: gocov/gocov@1` resolves in the
 # registry, and a tag whose pipeline did not publish leaves every user on
-# the old CLI. So both are read.
-orb_tag=$(gh api "repos/$ORB_REPO/tags" --jq '.[].name' 2>/dev/null |
+# the old CLI. So the tag, the publish job and the registry are all read.
+orb_tag=$(gh api --paginate "repos/$ORB_REPO/tags" --jq '.[].name' 2>/dev/null |
   grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
 if [ -z "$orb_tag" ]; then
   bad "could not read $ORB_REPO tags"
@@ -408,16 +413,34 @@ else
     bad "orb main pins CLI ${main_pin:-<none found>}, not $tag" "the bump PR may be unmerged"
   fi
 
-  # The registry's own answer: its newest version and the packed orb it
-  # serves for it, pin included. Asked of the endpoint CircleCI's CLI
-  # uses, which answers for a public orb without a token; it is not a
-  # documented API, so an answer that cannot be read is a skip.
-  published=$(curl -fsS -X POST https://circleci.com/graphql-unstable \
+  # The tag only starts CircleCI's pipeline; the publish job at its end is
+  # what puts the version in the registry, and like every job there it
+  # reports to GitHub. Its status on the tagged commit is the sturdy half
+  # of "was this published": GitHub's API, no CircleCI token, and only a
+  # tag's pipeline runs that job.
+  publish=$(gh api "repos/$ORB_REPO/commits/$orb_tag/status" \
+    --jq ".statuses[] | select(.context == \"$ORB_PUBLISH_STATUS\") | .state" 2>/dev/null | head -1)
+  if [ "$publish" = success ]; then
+    ok "CircleCI's publish job succeeded for $orb_tag"
+  else
+    bad "CircleCI's publish job for $orb_tag is ${publish:-missing}, not success" \
+      "the tag's pipeline did not publish: did it start, did its tests pass, has the CIRCLE_TOKEN in its context expired?"
+  fi
+
+  # The registry's own answer is the other half: what `@1` resolves to
+  # today, and the packed orb served for it. Asked of the endpoint
+  # CircleCI's CLI uses, which answers for a public orb without a token; it
+  # is not a documented API, so an answer that cannot be read is a skip,
+  # and the status above still holds the release to having published.
+  published=$(curl -fsS --max-time 20 -X POST https://circleci.com/graphql-unstable \
     -H 'Content-Type: application/json' \
     --data "{\"query\":\"{ orb(name: \\\"$ORB_SLUG\\\") { versions(count: 1) { version source } } }\"}" 2>/dev/null)
   pub_version=$(echo "$published" | jq -r '.data.orb.versions[0].version // empty' 2>/dev/null)
-  pub_pin=$(echo "$published" | jq -r '.data.orb.versions[0].source // empty' 2>/dev/null |
-    sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' | head -1)
+  # Every version-shaped default in the packed orb: one pin, however many
+  # commands come to carry it.
+  pub_pins=$(echo "$published" | jq -r '.data.orb.versions[0].source // empty' 2>/dev/null |
+    sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' | sort -u | tr '\n' ' ')
+  pub_pins=${pub_pins% }
   if [ -z "$pub_version" ]; then
     skip "could not read $ORB_SLUG from CircleCI's orb registry" \
       "the check needs circleci.com/graphql-unstable to answer as it did"
@@ -426,12 +449,12 @@ else
       ok "$ORB_SLUG@$pub_version is the newest version in the orb registry"
     else
       bad "the orb registry's newest $ORB_SLUG is $pub_version, not ${orb_tag#v}" \
-        "the tag's CircleCI pipeline did not publish: did it run, and did its tests pass?"
+        "this is what $ORB_SLUG@1 resolves to today"
     fi
-    if [ "$pub_pin" = "$tag" ]; then
+    if [ "$pub_pins" = "$tag" ]; then
       ok "$ORB_SLUG@$pub_version installs CLI $tag"
     else
-      bad "$ORB_SLUG@$pub_version installs CLI ${pub_pin:-<none found>}, not $tag" \
+      bad "$ORB_SLUG@$pub_version installs CLI ${pub_pins:-<none found>}, not $tag" \
         "this is what $ORB_SLUG@1 resolves to today"
     fi
   fi

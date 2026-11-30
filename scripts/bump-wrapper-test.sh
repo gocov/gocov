@@ -51,10 +51,7 @@ for spec in action:gocov-action pipe:upload-pipe component:gitlab-component orb:
   latest=$(git -C "$src" tag --list | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
   major=${latest%%.*} rest=${latest#*.}
   want="$major.$(( ${rest%%.*} + 1 )).0"
-  # The action's tags and the orb's carry a v; the pipe's and the
-  # component's are bare.
-  prefix=
-  case $kind in action | orb) prefix=v ;; esac
+  prefix=; case $kind in action | orb) prefix=v ;; esac
 
   # A bump to a CLI release newer than any real one.
   d="$work/$kind.bump"

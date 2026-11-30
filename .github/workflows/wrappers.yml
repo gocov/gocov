@@ -160,9 +160,9 @@ jobs:
 
       - name: Queue the bump PRs for auto-merge
         # Each wrapper's PR checks install the new CLI and upload with it
-        # (the action on every runner OS; the pipe, the component and the
-        # orb against a fake server on amd64 and arm64, the orb's on
-        # CircleCI), and the server side
+        # (the action on every runner OS; the pipe, the component and, on
+        # CircleCI, the orb against a fake server on amd64 and arm64), and
+        # the server side
         # was smoke-tested by the deploy this job waits for — so once
         # those checks pass there is nothing left to decide, and the merge
         # that releases the wrapper is GitHub's auto-merge.

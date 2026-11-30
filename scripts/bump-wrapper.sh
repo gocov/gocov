@@ -29,11 +29,11 @@ case $kind in
     verb=Bake
     old=$(sed -n 's/^ARG GOCOV_VERSION=\(v[0-9][0-9.]*\) *$/\1/p' Dockerfile) ;;
   component)
-    verb=Install
-    old=$(sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' templates/upload.yml) ;;
+    verb=Install file=templates/upload.yml
+    old=$(sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' "$file") ;;
   orb)
-    verb=Pin
-    old=$(sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' src/commands/upload.yml) ;;
+    verb=Pin file=src/commands/upload.yml
+    old=$(sed -n 's/^ *default: *\(v[0-9][0-9.]*\) *$/\1/p' "$file") ;;
   *) usage ;;
 esac
 [ -n "$old" ] || { echo "$kind: no pinned CLI version found" >&2; exit 1; }
@@ -53,12 +53,9 @@ case $kind in
     sed -i "s|^ARG GOCOV_VERSION=$old\$|ARG GOCOV_VERSION=$tag|" Dockerfile
     # pipe.yml carries the version too, for the Atlassian catalog.
     sed -i "s|^image: gocov/upload-pipe:[0-9][0-9.]*\$|image: gocov/upload-pipe:$next|" pipe.yml ;;
-  component)
-    sed -i "s|^\( *default: *\)$old\$|\1$tag|" templates/upload.yml
-    sed -i "s|\`$old\`|\`$tag\`|g" README.md ;;
-  orb)
-    # The `version` parameter's default, and the README table that shows it.
-    sed -i "s|^\( *default: *\)$old\$|\1$tag|" src/commands/upload.yml
+  component | orb)
+    # The `version` default in $file, and the README table that shows it.
+    sed -i "s|^\( *default: *\)$old\$|\1$tag|" "$file"
     sed -i "s|\`$old\`|\`$tag\`|g" README.md ;;
 esac
 

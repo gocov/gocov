@@ -160,7 +160,8 @@ Bitbucket repo and the GitLab catalog reads the gitlab.com project, so verify-re
 The orb's seam is CircleCI itself. Nothing in GitHub publishes it: the tag only starts CircleCI's pipeline, and the
 publish job there reads `CIRCLE_TOKEN` from the `orb-publishing` context — a personal API token of an owner of the
 CircleCI organization, which CircleCI lets live a year at most. When it expires, or the pipeline fails on the tag, the
-tag exists and the registry still serves the old version; verify-release reads the registry for that reason.
+tag exists and the registry still serves the old version; verify-release reads the publish job's status on the
+tag, and the registry, for that reason.
 
 ### Where the version is written down
 
@@ -195,7 +196,8 @@ that the pipe image is on Docker Hub and the server image on GHCR for both archi
 actually report the right version when opened, with each architecture's variant holding a binary built for that
 architecture. It also checks the pipe's tag reached Bitbucket and the component's tag and release reached gitlab.com —
 those repos release through two remotes, and a tag that lands on only one publishes nothing on the other silently —
-and that the orb registry's newest `gocov/gocov` is the orb's newest tag and installs the released CLI.
+and that CircleCI's publish job succeeded on the orb's newest tag, with the orb registry's newest `gocov/gocov`
+being that tag and installing the released CLI.
 For the newest release it also checks that "latest" followed the deploy: the GitHub release is marked Latest and the
 server image's `X.Y` and `latest` tags are the same digest as its `vX.Y.Z`, both of which `deploy.yml` moves only once
 app.gocov.dev runs the release — so a deploy that failed shows up here. It
