@@ -13,8 +13,8 @@ environment variables, falling back to `git`.
 
 ## Installing
 
-- [GitHub Actions](github-actions.md) and [Bitbucket Pipelines](bitbucket-pipelines.md) have wrappers that install it
-  for you; [CircleCI](circleci.md) has the whole step to copy.
+- [GitHub Actions](github-actions.md), [Bitbucket Pipelines](bitbucket-pipelines.md) and [CircleCI](circleci.md) have
+  wrappers that install it for you.
 - Prebuilt binaries for every platform are on
   [GitHub Releases](https://github.com/gocov/gocov/releases) — see [Other CI systems](ci-other.md) for a pinned,
   checksum-verified download recipe.
