@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.0](https://github.com/gocov/gocov/compare/v0.40.0...v0.41.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** detect CircleCI builds ([#307](https://github.com/gocov/gocov/issues/307)) ([fcc3ce5](https://github.com/gocov/gocov/commit/fcc3ce53c5b13dee3c1cc282574b214c56519da8))
+
 ## [0.40.0](https://github.com/gocov/gocov/compare/v0.39.0...v0.40.0) (2026-11-30)
 
 
