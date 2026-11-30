@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/gocov/gocov/compare/v0.39.0...v0.40.0) (2026-11-30)
+
+
+### Features
+
+* **cli:** exit 4 when a secret-less upload under -fail-on-gate does not land ([#305](https://github.com/gocov/gocov/issues/305)) ([210c5b6](https://github.com/gocov/gocov/commit/210c5b6fbb5578b6a27aaee9b88dcebd8008d958))
+
 ## [0.39.0](https://github.com/gocov/gocov/compare/v0.38.0...v0.39.0) (2026-11-30)
 
 
