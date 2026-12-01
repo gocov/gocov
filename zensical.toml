@@ -16,6 +16,9 @@ repo_name = "gocov/gocov"
 edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 strict = true
+# The app's look: its tokens mapped onto the theme's custom properties, and its
+# fonts. Lives under overrides/, so docs/ stays Markdown.
+extra_css = ["assets/stylesheets/gocov.css"]
 
 nav = [
   { Home = "README.md" },
@@ -59,10 +62,11 @@ invalid_link_anchors = true
 
 [project.theme]
 custom_dir = "overrides"
-# System fonts, no Google Fonts request: it is the single biggest
-# render-blocking resource on a phone, and a docs site that argues for
-# keeping your data on your own infrastructure should not phone a third
-# party to draw its text.
+# No Google Fonts request: it is the single biggest render-blocking resource
+# on a phone, and a docs site that argues for keeping your data on your own
+# infrastructure should not phone a third party to draw its text. The app's
+# IBM Plex is self-hosted instead, from overrides/assets/fonts/ through
+# gocov.css (extra_css above).
 font = false
 # The app's own mark, copied under overrides/ so docs/ stays Markdown. Same
 # split the web UI makes: the header pairs the bare arc with the wordmark, the

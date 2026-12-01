@@ -1,0 +1,290 @@
+/* The app's visual language on the docs site: the tokens of
+   web/src/styles/tokens.css mapped onto zensical's theme custom properties,
+   and the fonts of web/src/styles/fonts.css. Nine colours, one radius, no
+   shadows, no gradients. When a token changes in the app, change it here. */
+
+/* IBM Plex, self-hosted, same files and the same latin / latin-ext split as
+   the app. The theme asks for weight 700 (headings, section titles, table
+   heads, <strong>); 600 is the heaviest the app ships, so the 600 face
+   answers 700 too instead of the browser smearing a fake bold — likewise
+   mono 500 for bold code. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-sans-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-sans-latin-ext-500-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-sans-latin-ext-600-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-mono-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-mono-latin-ext-500-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("../fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* Tokens — copied from web/src/styles/tokens.css, light then dark. The
+   *-rgb triplets feed the search dialog, which takes bare channels; bg-2 is
+   the app's --hover (text at 5%) laid over the surface. The palette CSS sets
+   link and accent colours at two attributes' weight
+   ([data-md-color-scheme][data-md-color-primary]), so these carry two too. */
+:root,
+[data-md-color-scheme="default"][data-md-color-primary] {
+  --gocov-bg: #fafafa;
+  --gocov-surface: #ffffff;
+  --gocov-border: #e5e5e5;
+  --gocov-text: #171717;
+  --gocov-muted: #737373;
+  --gocov-accent: #0e7a9e;
+  --gocov-good: #1a7f37;
+  --gocov-warn: #9a6700;
+  --gocov-bad: #cf222e;
+  --gocov-text-rgb: 23 23 23;
+  --gocov-bg-rgb: 250 250 250;
+  --gocov-surface-rgb: 255 255 255;
+  --gocov-bg-2-rgb: 243 243 243;
+}
+
+[data-md-color-scheme="slate"][data-md-color-primary] {
+  color-scheme: dark;
+  --gocov-bg: #0a0a0a;
+  --gocov-surface: #141414;
+  --gocov-border: #2a2a2a;
+  --gocov-text: #ededed;
+  --gocov-muted: #8f8f8f;
+  --gocov-accent: #58b7d6;
+  --gocov-good: #3fb950;
+  --gocov-warn: #d29922;
+  --gocov-bad: #f85149;
+  --gocov-text-rgb: 237 237 237;
+  --gocov-bg-rgb: 10 10 10;
+  --gocov-surface-rgb: 20 20 20;
+  --gocov-bg-2-rgb: 31 31 31;
+}
+
+/* The mapping, the same for both schemes. */
+:root,
+[data-md-color-scheme][data-md-color-primary] {
+  --gocov-hover: color-mix(in srgb, var(--gocov-text) 5%, transparent);
+
+  --md-text-font: "IBM Plex Sans";
+  --md-code-font: "IBM Plex Mono";
+
+  --md-default-bg-color: var(--gocov-bg);
+  --md-default-bg-color--light: color-mix(in srgb, var(--gocov-bg) 70%, transparent);
+  --md-default-bg-color--lighter: color-mix(in srgb, var(--gocov-bg) 30%, transparent);
+  --md-default-bg-color--lightest: color-mix(in srgb, var(--gocov-bg) 12%, transparent);
+  --md-default-fg-color: var(--gocov-text);
+  --md-default-fg-color--light: var(--gocov-muted);
+  --md-default-fg-color--lighter: color-mix(in srgb, var(--gocov-text) 30%, transparent);
+  --md-default-fg-color--lightest: var(--gocov-border);
+
+  --md-primary-fg-color: var(--gocov-accent);
+  --md-primary-fg-color--light: var(--gocov-accent);
+  --md-primary-fg-color--dark: var(--gocov-accent);
+  --md-primary-bg-color: var(--gocov-surface);
+  --md-primary-bg-color--light: var(--gocov-surface);
+  --md-accent-fg-color: var(--gocov-accent);
+  --md-accent-fg-color--transparent: color-mix(in srgb, var(--gocov-accent) 10%, transparent);
+  --md-accent-bg-color: var(--gocov-surface);
+  --md-accent-bg-color--light: var(--gocov-surface);
+
+  --md-typeset-color: var(--gocov-text);
+  --md-typeset-a-color: var(--gocov-accent);
+  --md-typeset-table-color: var(--gocov-border);
+  --md-typeset-table-color--light: var(--gocov-hover);
+
+  --md-code-fg-color: var(--gocov-text);
+  --md-code-bg-color: var(--gocov-surface);
+  --md-code-bg-color--light: var(--gocov-surface);
+  --md-code-bg-color--lighter: var(--gocov-surface);
+
+  --md-admonition-fg-color: var(--gocov-text);
+  --md-admonition-bg-color: var(--gocov-surface);
+
+  /* Floating things (tooltips, the back-to-top pill, the phone drawer) keep
+     an edge, drawn as a border rather than a shadow. */
+  --md-shadow-z1: 0 0 0 1px var(--gocov-border);
+  --md-shadow-z2: 0 0 0 1px var(--gocov-border);
+  --md-shadow-z3: 0 0 0 1px var(--gocov-border);
+
+  /* The search dialog. */
+  --color-foreground: var(--gocov-text-rgb);
+  --color-background: var(--gocov-surface-rgb);
+  --color-background-subtle: var(--gocov-bg-2-rgb);
+  --color-backdrop: var(--gocov-bg-rgb);
+}
+
+/* Slate paints headings and the header title pure white; the app's text
+   colour is enough. */
+[data-md-color-scheme] :is(h1, h2, h3, h4, h5, h6),
+[data-md-color-scheme] .md-header__title {
+  color: var(--gocov-text);
+}
+
+/* Header: the app's bar — a surface with a hairline under it. */
+.md-header {
+  background-color: var(--gocov-surface);
+  border-bottom: 1px solid var(--gocov-border);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.md-header__title { font-size: .8rem; font-weight: 600; letter-spacing: -.01em; }
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg { height: 1rem; }
+
+@media screen and (min-width: 45em) {
+  .md-search__button {
+    color: var(--gocov-muted);
+    background-color: var(--gocov-bg);
+    border: 1px solid var(--gocov-border);
+    border-radius: 6px;
+  }
+  .md-search__button:focus,
+  .md-search__button:hover {
+    color: var(--gocov-text);
+    background-color: var(--gocov-hover);
+  }
+  .md-search__button:before { background-color: currentcolor; }
+  .md-search__button:after { color: var(--gocov-muted); background: transparent; }
+}
+
+/* Navigation: muted until it is where you are, as in the app's bar. */
+.md-nav__link { color: var(--gocov-muted); }
+.md-nav__item--section > .md-nav__link,
+.md-nav__title { color: var(--gocov-text); }
+.md-nav--primary .md-nav__item .md-nav__link--active,
+.md-nav__item .md-nav__link--active,
+.md-nav__item .md-nav__link--active code {
+  color: var(--gocov-text);
+}
+.md-nav--primary .md-nav__item .md-nav__link--active,
+.md-nav--primary .md-nav__link[for]:focus:not(.md-nav__link--active),
+.md-nav--primary .md-nav__link[for]:hover:not(.md-nav__link--active),
+.md-nav--primary .md-nav__link[href]:focus:not(.md-nav__link--active),
+.md-nav--primary .md-nav__link[href]:hover:not(.md-nav__link--active) {
+  background: var(--gocov-hover);
+}
+.md-nav--secondary .md-nav__link[href]:focus,
+.md-nav--secondary .md-nav__link[href]:hover { color: var(--gocov-text); }
+
+/* Content. Links keep an underline — prose needs more than colour to show
+   one — but a quiet one that firms up on hover. */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 { letter-spacing: -.01em; }
+.md-typeset a {
+  text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: .2em;
+}
+.md-typeset a:focus,
+.md-typeset a:hover { text-decoration-color: currentcolor; }
+
+.md-typeset code {
+  border: 1px solid var(--gocov-border);
+  border-radius: 3px;
+}
+.md-typeset pre > code { border-radius: 6px; }
+.md-typeset kbd {
+  background-color: var(--gocov-surface);
+  box-shadow: 0 0 0 1px var(--gocov-border);
+}
+
+.md-typeset .md-content__button { background-color: var(--gocov-hover); }
+
+.md-typeset table:not([class]) {
+  background-color: var(--gocov-surface);
+  border-radius: 6px;
+}
+
+/* Admonitions as the app's Notice: a bordered surface, with colour only in
+   the icon, and red/amber/green only where they mean something. */
+.md-typeset .admonition,
+.md-typeset details,
+.md-typeset .admonition[class],
+.md-typeset details[class] {
+  background-color: var(--gocov-surface);
+  border: 1px solid var(--gocov-border);
+  border-radius: 6px;
+}
+.md-typeset :is(.admonition, details) > :is(.admonition-title, summary)::before { background-color: var(--gocov-accent); }
+.md-typeset .success > :is(.admonition-title, summary)::before { background-color: var(--gocov-good); }
+.md-typeset .warning > :is(.admonition-title, summary)::before { background-color: var(--gocov-warn); }
+.md-typeset :is(.failure, .danger, .bug) > :is(.admonition-title, summary)::before { background-color: var(--gocov-bad); }
+.md-typeset .quote > :is(.admonition-title, summary)::before { background-color: var(--gocov-muted); }
+.md-typeset :is(.admonition, details) > summary::after { color: var(--gocov-muted); }
+
+/* Footer: no grey band, a hairline like the header's. */
+.md-footer { background-color: var(--gocov-bg); }
+.md-footer-meta {
+  background-color: transparent;
+  border-top: 1px solid var(--gocov-border);
+}
