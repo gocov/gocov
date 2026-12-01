@@ -12,6 +12,11 @@
 # of CHANGELOG.md, which the wrapper's tag-on-release-merge tags (v-prefixed
 # for the action and the orb). Prints "<old pin> <next version>", or
 # nothing when the wrapper already pins the tag.
+#
+# The entry under that heading is the pin line and then whatever waits
+# under `## Unreleased`: a wrapper change merged between two releases
+# writes its changelog lines there, because a version heading of its own
+# would not be tagged, and this is where they get their version.
 set -euo pipefail
 
 usage() { echo "usage: $0 <action|pipe|component|orb> <checkout> <gocov tag>" >&2; exit 2; }
@@ -59,9 +64,41 @@ case $kind in
     sed -i "s|\`$old\`|\`$tag\`|g" README.md ;;
 esac
 
-{ head -2 CHANGELOG.md
-  printf '## %s\n\n- %s gocov CLI %s (was %s).\n\n' "$next" "$verb" "$tag" "$old"
-  tail -n +3 CHANGELOG.md
-} >CHANGELOG.new && mv CHANGELOG.new CHANGELOG.md
+# The entry: the new heading goes above every released one, the pin line
+# first (the wrapper's check-pins.sh reads the first CLI an entry names),
+# then the lines that were waiting. `## Unreleased` is where they wait; a
+# `## $next` heading written ahead of the release is taken the same way,
+# so a release never has two sections of one number. Both headings go:
+# what is left above the entry is only what stood above the first heading.
+awk -v ver="$next" -v pin="- $verb gocov CLI $tag (was $old)." '
+  /^## / {
+    held = begun = 0
+    if (tolower($0) ~ /^## \[?unreleased\]? *$/ || ($2 == ver && NF == 2)) { part = "waiting"; next }
+    part = "released"
+  }
+  part == "" { top[++ntop] = $0; next }
+  part == "waiting" {
+    # Blank lines survive inside one waiting section, not around it.
+    if ($0 ~ /^[ \t]*$/) { if (begun) held++; next }
+    for (; held > 0; held--) waiting[++nwaiting] = ""
+    waiting[++nwaiting] = $0
+    begun = 1
+    next
+  }
+  { released[++nreleased] = $0 }
+  END {
+    while (ntop > 0 && top[ntop] ~ /^[ \t]*$/) ntop--
+    for (i = 1; i <= ntop; i++) print top[i]
+    if (ntop > 0) print ""
+    print "## " ver
+    print ""
+    print pin
+    for (i = 1; i <= nwaiting; i++) print waiting[i]
+    print ""
+    for (i = 1; i <= nreleased; i++) print released[i]
+    for (i = 1; i <= nwaiting; i++) if (waiting[i] ~ /^- /) folded++
+    if (folded) printf "%d waiting changelog line(s) released as %s\n", folded, ver >"/dev/stderr"
+  }
+' CHANGELOG.md >CHANGELOG.new && mv CHANGELOG.new CHANGELOG.md
 
 echo "$old $next"

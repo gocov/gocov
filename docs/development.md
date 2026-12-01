@@ -152,6 +152,13 @@ wrapper whose `main` requires no checks is left for a human, with a
 warning. So a full release across all five repos is one PR merge; between the gocov release
 and the wrapper merges, `verify-release` reports the wrappers as behind, which is true.
 
+A change to a wrapper merged between two releases has no version yet: only a PR labeled `release` is tagged, and a
+`## X.Y.Z` heading written by any other PR would get the same number again from the next bump. Such a change writes
+its changelog lines under `## Unreleased`, at the top of that wrapper's `CHANGELOG.md`, in the pull request that makes
+it. The bump moves them under the version it cuts, after the line that names the CLI, so the wrapper's release notes
+say what changed and not only which CLI is pinned. A wrapper release that is not a gocov bump is a pull request
+labeled `release` that turns `## Unreleased` into the `## X.Y.Z` heading itself.
+
 The mirrors are the seams. The pipe's tag workflow pushes Bitbucket only when the
 `BITBUCKET_MIRROR_USERNAME`/`BITBUCKET_MIRROR_APP_PASSWORD` secrets are set, the component's pushes gitlab.com only
 when `GITLAB_MIRROR_TOKEN` is, and both warn instead of failing when they are not — the Atlassian catalog reads the
