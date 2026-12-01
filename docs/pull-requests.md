@@ -33,8 +33,7 @@ branch protection rule or merge check [block the merge](coverage-gate.md#making-
 - **Bitbucket** — a Code Insights report card on the commit, shown in the PR's Reports panel, with inline annotations
   on uncovered changed lines right in the diff view. Changed source files with no coverage data at all get a
   file-level marker; a changed README, config or test file is not untested code, so it gets none, and neither does a
-  file in a language the report does not measure (a Rust file against a frontend's LCOV, say). No other coverage product
-  on Bitbucket Cloud ships this today.
+  file in a language the report does not measure (a Rust file against a frontend's LCOV, say).
 - **GitLab** — GitLab has no check-run equivalent, so the MR note's diff coverage table is the in-MR surface.
 
 ## Fork PRs without a token

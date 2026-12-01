@@ -1,6 +1,22 @@
 {% extends "base.html" %}
 
 {#
+  The home page's <title> is what a search result shows, and "gocov
+  documentation - gocov" says nothing to someone who has not heard of gocov.
+  Set here, not as frontmatter, because docs/ stays plain Markdown. Every
+  other page keeps base.html's "<Page> - gocov".
+#}
+{% set home_title = "gocov docs — open-source code coverage for pull requests" %}
+
+{% block htmltitle %}
+  {% if page.url == nav.homepage.url %}
+    <title>{{ home_title }}</title>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
+{#
   Theme tweaks that would otherwise need a stylesheet inside docs/ — the docs
   tree stays plain Markdown, read the same way on GitHub and here.
 
@@ -11,6 +27,11 @@
   Screenshots are captured light, because docs/ is read on GitHub too and most
   readers meet it there in light. On the dark site they would otherwise sit as
   bare white rectangles, so give them the edge a window has.
+
+  Below the styles, the link preview a chat or social post draws: base.html
+  already emits the description and canonical link, so only Open Graph and
+  Twitter tags are added. The card is one image for every page
+  (overrides/assets/social-card.png); its URL must be absolute.
 #}
 {% block extrahead %}
   <style>
@@ -21,4 +42,33 @@
       border-radius: 6px;
     }
   </style>
+  {% if page.url == nav.homepage.url %}
+    {% set title = home_title %}
+  {% elif page.meta and page.meta.title %}
+    {% set title = page.meta.title %}
+  {% else %}
+    {% set title = page.title | striptags | d(config.site_name, true) %}
+  {% endif %}
+  {% if page.meta and page.meta.description %}
+    {% set description = page.meta.description %}
+  {% else %}
+    {% set description = config.site_description %}
+  {% endif %}
+  {% set image = (config.site_url | trim("/")) ~ "/assets/social-card.png" %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ config.site_name }}">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ description }}">
+  {% if page.canonical_url %}
+    <meta property="og:url" content="{{ page.canonical_url }}">
+  {% endif %}
+  <meta property="og:image" content="{{ image }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="gocov — code coverage on every pull request">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ title }}">
+  <meta name="twitter:description" content="{{ description }}">
+  <meta name="twitter:image" content="{{ image }}">
+  <meta name="twitter:image:alt" content="gocov — code coverage on every pull request">
 {% endblock %}

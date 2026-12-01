@@ -1,7 +1,11 @@
 /* The whole visual language. Deliberately small: nine colours, three
    spacing steps, four type sizes, one radius, no shadows. A component that
    needs something that is not here is the signal to rethink the component,
-   not to add a token. */
+   not to add a token.
+
+   Two copies live outside the app, so a colour changed here changes there
+   too: the docs site's overrides/assets/stylesheets/gocov.css, and gocov.dev's
+   src/styles/tokens.css in the gocov/site repository. */
 @import "./fonts.css";
 
 :root {
