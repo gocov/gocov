@@ -336,6 +336,24 @@ func TestTokenlessUploadCannotClaimAnotherCI(t *testing.T) {
 	}
 }
 
+// A fork's step with several coverage files is one upload, so one claim on
+// its run: sent one by one, the second file was refused as a duplicate of
+// the run's part and only the first counted.
+func TestTokenlessUploadOfSeveralFilesIsOneClaim(t *testing.T) {
+	f, app, _ := newTokenlessFixture(t)
+	rec := doUploadFiles(t, f, "", tokenlessFields(),
+		postedFile{"profiles", "a.out", profileA}, postedFile{"profiles", "b.out", profileB})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if resp := decodeJSON[uploadResponse](t, rec); resp.Files != 2 || resp.CoveredStmts != 4 || resp.TotalStmts != 8 {
+		t.Errorf("response = %d files %d/%d, want 2 files 4/8", resp.Files, resp.CoveredStmts, resp.TotalStmts)
+	}
+	if len(app.verifyCalls) != 1 {
+		t.Errorf("got %d verify calls, want 1", len(app.verifyCalls))
+	}
+}
+
 // A claim GitHub already answered is answered again from memory: replays
 // of a rejected claim cost neither an attempt nor an API call, so sending
 // the same made-up claim over and over cannot use up a repo's attempts.

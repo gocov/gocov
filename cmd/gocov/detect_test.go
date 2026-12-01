@@ -472,11 +472,11 @@ func TestReportPrefix(t *testing.T) {
 		t.Fatalf("unexpected git %v", args)
 		return "", nil
 	}
-	if got := reportPrefix(opencover, report, git); got != "D:/a/app/app" {
+	if got := reportPrefix(opencover, report, checkoutTop(git)); got != "D:/a/app/app" {
 		t.Errorf("reportPrefix() = %q", got)
 	}
 	noGit := func(...string) (string, error) { return "", errors.New("not a git repository") }
-	if got := reportPrefix(opencover, report, noGit); got != "" {
+	if got := reportPrefix(opencover, report, checkoutTop(noGit)); got != "" {
 		t.Errorf("reportPrefix() without git = %q, want empty", got)
 	}
 	// Inside a submodule the diff paths are the superproject's.
@@ -486,10 +486,10 @@ func TestReportPrefix(t *testing.T) {
 		}
 		return "D:/a/app/app", nil
 	}
-	if got := reportPrefix(opencover, report, submodule); got != "D:/a/app" {
+	if got := reportPrefix(opencover, report, checkoutTop(submodule)); got != "D:/a/app" {
 		t.Errorf("reportPrefix() in a submodule = %q, want the superproject", got)
 	}
-	if got := reportPrefix(opencover, []byte("not xml"), git); got != "" {
+	if got := reportPrefix(opencover, []byte("not xml"), checkoutTop(git)); got != "" {
 		t.Errorf("reportPrefix() of a broken report = %q, want empty", got)
 	}
 }
@@ -505,7 +505,7 @@ func TestReportPrefixXccov(t *testing.T) {
 		}
 		return "", nil
 	}
-	if got := reportPrefix(xccov, report, git); got != "/Users/runner/work/app/app" {
+	if got := reportPrefix(xccov, report, checkoutTop(git)); got != "/Users/runner/work/app/app" {
 		t.Errorf("reportPrefix() = %q", got)
 	}
 }

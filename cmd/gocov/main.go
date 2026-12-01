@@ -2,6 +2,11 @@
 //
 //	gocov upload [flags] coverage.out
 //
+// with several files of one format when a step leaves more than one
+// report, which become one upload:
+//
+//	gocov upload [flags] cover/unit.out cover/integration.out
+//
 // and reads a commit's report back, for a person or an agent:
 //
 //	gocov report [flags]
@@ -24,7 +29,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/gocov/gocov/internal/config"
@@ -101,7 +105,7 @@ func run(args []string) error {
 		return runMCP(args[1:], os.Stdin, os.Stdout, osEnv, runGit, defaultHTTPDoer)
 	}
 	if len(args) == 0 || args[0] != "upload" {
-		return errors.New("usage: gocov upload [flags] <profile file> | gocov report [flags] | gocov mcp [flags] | gocov version")
+		return errors.New("usage: gocov upload [flags] <coverage file>... | gocov report [flags] | gocov mcp [flags] | gocov version")
 	}
 
 	// The environment only supplies flag defaults here; see internal/config.
@@ -127,10 +131,16 @@ func run(args []string) error {
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
-		return errors.New("usage: gocov upload [flags] <profile file>")
+	if fs.NArg() == 0 {
+		return errors.New("usage: gocov upload [flags] <coverage file>...")
 	}
-	profilePath := fs.Arg(0)
+	// Flag parsing stops at the first file, so a flag behind it would be
+	// opened as one more coverage file.
+	for _, arg := range fs.Args()[1:] {
+		if strings.HasPrefix(arg, "-") {
+			return fmt.Errorf("%s comes after a coverage file: flags go before the files (a file of that name is ./%s)", arg, arg)
+		}
+	}
 	if err := ignore.Validate(ignorePats.patterns); err != nil {
 		return err
 	}
@@ -190,24 +200,9 @@ func run(args []string) error {
 		return errors.New("could not detect commit SHA: pass -commit")
 	}
 
-	profileData, err := os.ReadFile(profilePath)
+	profiles, resolvedFormat, prefix, err := loadProfiles(fs.Args(), *format, *pathPrefix, "go.mod", runGit, os.Stderr)
 	if err != nil {
 		return err
-	}
-	resolvedFormat := *format
-	if resolvedFormat == "" {
-		resolvedFormat = profile.Detect(profileData)
-	}
-	if resolvedFormat == "" {
-		return fmt.Errorf("could not detect the coverage format of %s: pass -format %s", profilePath, strings.Join(profile.Names(), "|"))
-	}
-	prefix := *pathPrefix
-	if prefix == "" {
-		if resolvedFormat == "go" {
-			prefix = moduleFromGoMod("go.mod")
-		} else if f, ok := profile.Lookup(resolvedFormat); ok && f.AbsolutePaths {
-			prefix = reportPrefix(f, profileData, runGit)
-		}
 	}
 
 	resp, err := upload(uploadRequest{
@@ -218,14 +213,16 @@ func run(args []string) error {
 		PathPrefix:   prefix,
 		Part:         *part,
 		Ignore:       ignorePats.patterns,
-		ProfileData:  profileData,
-		ProfileName:  filepath.Base(profilePath),
+		Profiles:     profiles,
 		Uploader:     "gocov " + version,
 		UploaderKind: cfg.Kind(),
 		Build:        build,
 		Meta:         detectMeta(osEnv, runGit, build.Commit),
 		Run:          ghRun,
 	})
+	if se, ok := errors.AsType[*serverError](err); ok && len(profiles) > 1 && se.missingProfile() {
+		err = errors.New("this server takes one coverage file per upload (it is older than this CLI): upload each file with its own -part, or upgrade the server")
+	}
 	if err != nil {
 		if mode != "" {
 			// A secret-less build must never break over coverage plumbing:
@@ -263,6 +260,9 @@ func printResult(w io.Writer, resp *uploadResponse) {
 	// parts the figure covers so a total read before the last part lands
 	// isn't mistaken for the commit's.
 	parted := resp.Part != "" && !(resp.Part == "default" && len(resp.Parts) <= 1)
+	if resp.Files > 1 {
+		fmt.Fprintf(w, "merged %d files into one report\n", resp.Files)
+	}
 	if parted {
 		fmt.Fprintf(w, "uploaded part: %s\n", resp.Part)
 		fmt.Fprintf(w, "commit coverage: %.1f%% (%d/%d statements)", resp.TotalPct, resp.CoveredStmts, resp.TotalStmts)

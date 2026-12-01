@@ -20,7 +20,8 @@ Bitbucket. The repository itself needs no setup — its first upload registers i
 
 Commit, branch, repo and PR id are auto-detected. When self-hosting, use your instance's URL as the audience and add
 `SERVER:` with the same URL to the pipe's variables. Only the test command and the `FILES:` path change for other
-languages — [Languages & formats](languages.md) lists what each test tool writes.
+languages — [Languages & formats](languages.md) lists what each test tool writes. Several files in `FILES` become
+one report, so they share a format — see [Several files](cli.md#several-files).
 
 ## Uploading without a token
 

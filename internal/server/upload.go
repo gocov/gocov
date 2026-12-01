@@ -8,11 +8,14 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -51,6 +54,12 @@ const maxPreAuthUploads = 16
 // open indefinitely. Generous for a 64 MB profile from any CI runner.
 const uploadReadTimeout = 2 * time.Minute
 
+// maxProfilesPerUpload caps how many coverage files one upload may carry
+// to be merged into its report. The request body is bounded as a whole
+// (maxUploadBytes); this bounds the parsing and merging of very many small
+// files, and is well above the reports one CI step produces.
+const maxProfilesPerUpload = 100
+
 // maxPartsPerCommit caps how many distinct parts one commit's merged report
 // is built from. It bounds recompute cost (every upload re-reads and
 // re-merges every part under the lock) and catches the -part $CI_JOB_ID
@@ -82,6 +91,9 @@ type uploadResponse struct {
 	// IgnoredFiles is how many report files the repo's and the request's
 	// ignore patterns dropped before measuring. Omitted when none.
 	IgnoredFiles int `json:"ignored_files,omitzero"`
+	// Files is how many coverage files this upload carried, merged into
+	// its one report. Omitted for the usual single file.
+	Files int `json:"files,omitzero"`
 
 	// Warnings carries non-fatal notices about how the merged report was
 	// built — e.g. a diff-coverage file merged conservatively because its
@@ -145,15 +157,19 @@ var knownCIProviders = map[string]bool{"github": true, "gitlab": true, "bitbucke
 // the CI environment; the server measures the profile size and its own
 // processing time. Every field is optional and bounded — the values are
 // attacker-influencable by any token holder and end up rendered on the
-// upload page.
-func buildUploadMeta(r *http.Request, filename string, rawLen int, elapsed time.Duration) store.UploadMeta {
+// upload page. filenames are the coverage files the upload carried, as the
+// client named them, and rawLen their size together.
+func buildUploadMeta(r *http.Request, filenames []string, rawLen int, elapsed time.Duration) store.UploadMeta {
 	m := store.UploadMeta{
 		Uploader:      clip(r.FormValue("uploader"), 60),
 		CommitMessage: clip(firstLine(r.FormValue("commit_message")), 200),
 		CommitAuthor:  clip(r.FormValue("commit_author"), 120),
-		ProfileName:   clip(baseName(filename), 200),
+		ProfileName:   clip(profileNames(filenames), 200),
 		ProfileBytes:  int64(rawLen),
 		ProcessMillis: elapsed.Milliseconds(),
+	}
+	if len(filenames) > 1 {
+		m.ProfileCount = len(filenames)
 	}
 	if kind := r.FormValue("uploader_kind"); kind == "cli" || kind == "action" {
 		m.UploaderKind = kind
@@ -197,6 +213,25 @@ func baseName(p string) string {
 	return p
 }
 
+// profileNames is the upload's coverage file as the provenance names it:
+// the one file's name, or for several their count and each distinct name
+// once, in the order they came ("3 files: a.out, b.out").
+func profileNames(filenames []string) string {
+	switch len(filenames) {
+	case 0:
+		return ""
+	case 1:
+		return baseName(filenames[0])
+	}
+	var names []string
+	for _, f := range filenames {
+		if n := baseName(f); !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	return fmt.Sprintf("%d files: %s", len(filenames), strings.Join(names, ", "))
+}
+
 // handleUpload implements POST /api/v1/upload.
 //
 // Auth: Bearer token — either a per-repo token or a workspace token.
@@ -238,7 +273,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	meta := buildUploadMeta(r, req.filename, len(req.raw), time.Since(start))
+	meta := buildUploadMeta(r, req.filenames, req.profileBytes, time.Since(start))
 	if claim != nil {
 		// Server-set only: the flag drives the "unverified contributor
 		// upload" badge and must not be settable through a form field.
@@ -307,6 +342,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		RepoCreated:  req.repoCreated,
 		GateFailed:   res.Merged.Verdict.Failed(),
 		IgnoredFiles: res.Upload.Meta.IgnoredFiles,
+		Files:        res.Upload.Meta.ProfileCount,
 		DiffStatus:   res.DiffStatus,
 		Warnings:     res.Merged.Warnings,
 		Part:         res.Upload.Part,
@@ -384,9 +420,13 @@ type uploadRequest struct {
 	pathPrefix string
 	ignore     []string // the request's own ignore patterns, validated
 
-	filename string // as the client named it, for provenance
-	raw      []byte
-	prof     *profile.Profile
+	// filenames are the coverage files as the client named them, for
+	// provenance, and profileBytes their size together. raw is what is
+	// kept of them: the one file as posted, or an archive of several.
+	filenames    []string
+	profileBytes int
+	raw          []byte
+	prof         *profile.Profile // the files' reports, merged into one
 }
 
 // readUploadRequest parses the multipart body and validates every field,
@@ -460,38 +500,159 @@ func (s *Server) readUploadRequest(w http.ResponseWriter, r *http.Request, authe
 		return nil, false
 	}
 
-	file, fileHdr, err := r.FormFile("profile")
-	if err != nil {
-		httpError(w, http.StatusBadRequest, "missing file field: profile")
+	files, ok := readProfiles(w, r)
+	if !ok {
 		return nil, false
 	}
-	defer file.Close()
-	if req.raw, err = io.ReadAll(file); err != nil {
-		httpError(w, http.StatusBadRequest, "reading profile: %v", err)
-		return nil, false
-	}
-	req.filename = fileHdr.Filename
-
-	// An explicit format wins; otherwise sniff the content, keeping "go"
-	// as the historical default for unrecognizable input.
-	req.format = r.FormValue("format")
-	if req.format == "" {
-		if detected := profile.Detect(req.raw); detected != "" {
-			req.format = detected
-		} else {
-			req.format = "go"
+	// An explicit format wins, for every file; otherwise each file's
+	// content is sniffed. The files of one upload become one report under
+	// one format and one path prefix, so the ones that can be told have to
+	// agree: reports of different kinds are different parts. A file that
+	// cannot be told is read as the others are, and as "go", the
+	// historical default, when none can; the parser then says what is
+	// wrong with it.
+	explicit := r.FormValue("format")
+	told := "" // the file that settled the format, for the refusal
+	for _, f := range files {
+		name := cmp.Or(explicit, profile.Detect(f.raw))
+		if name == "" || name == req.format {
+			continue
 		}
+		if req.format != "" {
+			httpError(w, http.StatusBadRequest, "the files of one upload must share a format, and %s is %s where %s is %s: upload each format as its own part", baseName(f.name), name, told, req.format)
+			return nil, false
+		}
+		req.format, told = name, baseName(f.name)
 	}
+	req.format = cmp.Or(req.format, "go")
 	format, ok := profile.Lookup(req.format)
 	if !ok {
 		httpError(w, http.StatusBadRequest, "unsupported format %q", req.format)
 		return nil, false
 	}
-	if req.prof, err = format.Parser.Parse(bytes.NewReader(req.raw)); err != nil {
-		httpError(w, http.StatusUnprocessableEntity, "parsing %s profile: %v", req.format, err)
-		return nil, false
+	profs := make([]*profile.Profile, len(files))
+	for i, f := range files {
+		prof, err := format.Parser.Parse(bytes.NewReader(f.raw))
+		if err != nil {
+			if len(files) > 1 {
+				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile %s: %v", req.format, baseName(f.name), err)
+			} else {
+				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile: %v", req.format, err)
+			}
+			return nil, false
+		}
+		profs[i] = prof
+		req.filenames = append(req.filenames, f.name)
+		req.profileBytes += len(f.raw)
+	}
+	req.prof, req.raw = profs[0], files[0].raw
+	if len(files) > 1 {
+		// Merged before anything measures it, as the parts of a commit are
+		// merged after: a statement any of the files covers is covered.
+		req.prof = profile.Merge(profs...)
+		var err error
+		if req.raw, err = archiveProfiles(files); err != nil {
+			s.internalError(w, "archiving the uploaded profiles", err)
+			return nil, false
+		}
 	}
 	return req, true
+}
+
+// postedProfile is one coverage file of an upload request, as posted.
+type postedProfile struct {
+	name string
+	raw  []byte
+}
+
+// readProfiles reads the request's coverage files, writing the error
+// response itself. One file comes in the `profile` field, as it always
+// has; several come in repeated `profiles` fields. The second name is
+// deliberate: a server from before it reads `profile` alone, so it refuses
+// a request with several files instead of quietly keeping the first.
+func readProfiles(w http.ResponseWriter, r *http.Request) ([]postedProfile, bool) {
+	one, several := r.MultipartForm.File["profile"], r.MultipartForm.File["profiles"]
+	switch {
+	case len(one) == 0 && len(several) == 0:
+		httpError(w, http.StatusBadRequest, "missing file field: profile")
+		return nil, false
+	case len(one) > 0 && len(several) > 0:
+		httpError(w, http.StatusBadRequest, "send one coverage file as profile or several as profiles, not both")
+		return nil, false
+	case len(one) > 1:
+		httpError(w, http.StatusBadRequest, "the profile field takes one coverage file: send several as profiles")
+		return nil, false
+	case len(several) > maxProfilesPerUpload:
+		httpError(w, http.StatusBadRequest, "an upload takes up to %d coverage files, and this one has %d: split them across parts", maxProfilesPerUpload, len(several))
+		return nil, false
+	}
+	headers := several
+	if len(one) == 1 {
+		headers = one
+	}
+	files := make([]postedProfile, 0, len(headers))
+	for _, h := range headers {
+		raw, err := readFormFile(h)
+		if err != nil {
+			httpError(w, http.StatusBadRequest, "reading profile: %v", err)
+			return nil, false
+		}
+		files = append(files, postedProfile{name: h.Filename, raw: raw})
+	}
+	return files, true
+}
+
+func readFormFile(h *multipart.FileHeader) ([]byte, error) {
+	f, err := h.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+// archiveProfiles is what an upload of several coverage files keeps of
+// them: a zip, each file under its name, since one upload has one raw
+// blob. Reports of one name (a coverage.out per module) are numbered from
+// the second on, so none replaces another in the archive. The files are
+// stored as they came, not deflated: one file is kept that way too, and
+// the upload does not wait on compressing up to maxUploadBytes.
+func archiveProfiles(files []postedProfile) ([]byte, error) {
+	size := 0
+	for _, f := range files {
+		size += len(f.raw) + 256 // the file, and room for its two headers
+	}
+	var buf bytes.Buffer
+	buf.Grow(size)
+	zw := zip.NewWriter(&buf)
+	used := map[string]bool{}
+	for _, f := range files {
+		// The name is the client's: only its last element, and never one
+		// that means a directory.
+		base := baseName(f.name)
+		if base == "" || base == "." || base == ".." {
+			base = "profile"
+		}
+		name := base
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%d-%s", n, base)
+		}
+		used[name] = true
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		if err != nil {
+			return nil, err
+		}
+		// Copied in, not handed to w.Write: code scanning follows a Write
+		// on an io.Writer into every writer there is, the HTTP response's
+		// among them, and reports the upload as echoed to its sender.
+		if _, err := io.Copy(w, bytes.NewReader(f.raw)); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // commitRe bounds commit identifiers: they appear in forge API paths and

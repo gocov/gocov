@@ -23,7 +23,8 @@ registers it.
   [Languages & formats](languages.md) lists what each test tool writes.
 - **Everything is auto-detected**: commit, branch, repo and PR number, including the PR head SHA on `pull_request`
   runs.
-- `files` takes a comma-separated list and globs.
+- `files` takes a comma-separated list and globs. Several files become one report, so they share a format — see
+  [Several files](cli.md#several-files).
 
 ## Uploading without a token
 

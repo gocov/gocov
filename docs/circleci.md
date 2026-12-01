@@ -36,8 +36,8 @@ workflows:
 ```
 
 Only the test command and `files` change for other languages — [Languages & formats](languages.md) lists what each
-test tool writes. `files` takes a comma-separated list and globs. The step runs on Linux and macOS executors, on x86
-and Arm alike.
+test tool writes. `files` takes a comma-separated list and globs; several files become one report, so they share a
+format — see [Several files](cli.md#several-files). The step runs on Linux and macOS executors, on x86 and Arm alike.
 
 Commit, branch, repo and pull request number are auto-detected from CircleCI's own variables, and the upload's page
 links back to the CircleCI job it came from. When self-hosting, pass `server: https://gocov.example.com` to the step,

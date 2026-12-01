@@ -472,8 +472,8 @@ func regressedFrom(missed []diffcov.Span, base []profile.Block) []diffcov.Span {
 }
 
 // handleUploadProfile implements GET /uploads/{id}/profile — the raw coverage
-// profile the upload was built from, served as an attachment. Same visibility
-// rule as the upload page.
+// profile the upload was built from, served as an attachment; a zip of them
+// when the upload carried several. Same visibility rule as the upload page.
 func (s *Server) handleUploadProfile(w http.ResponseWriter, r *http.Request) {
 	upload, _, ok := s.reportUpload(w, r)
 	if !ok {
@@ -490,6 +490,11 @@ func (s *Server) handleUploadProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	name := fmt.Sprintf("%s-%s", core.ShortSHA(upload.CommitSHA), profileFilename(upload.Format))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if upload.Meta.ProfileCount > 1 {
+		// An upload of several files kept them as an archive.
+		name = fmt.Sprintf("%s-profiles.zip", core.ShortSHA(upload.CommitSHA))
+		w.Header().Set("Content-Type", "application/zip")
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	if _, err := w.Write(raw); err != nil {
