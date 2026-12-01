@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/gocov/gocov/compare/v0.41.0...v0.42.0) (2026-12-01)
+
+
+### Features
+
+* upload several coverage files as one report ([#311](https://github.com/gocov/gocov/issues/311)) ([0d65480](https://github.com/gocov/gocov/commit/0d6548034c3cc2ff4114429ef3a84b260dc80de0))
+
 ## [0.41.0](https://github.com/gocov/gocov/compare/v0.40.0...v0.41.0) (2026-11-30)
 
 
