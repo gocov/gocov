@@ -7,7 +7,8 @@ Java/Kotlin, Scala, Python, PHP, Ruby, C#/.NET, Swift/Objective-C, Rust, Dart/Fl
 format is detected automatically.
 
 Use the hosted service at [app.gocov.dev](https://app.gocov.dev/?ref=docs), or
-[run your own instance](self-hosting.md) — same binary, same docs.
+[run your own instance](self-hosting.md) — same binary, same docs. The hosted service's live status, and any
+incident in progress, is at [status.gocov.dev](https://status.gocov.dev).
 
 ## Start here
 
