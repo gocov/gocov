@@ -106,6 +106,13 @@ toggle.name = "Switch to system preference"
 icon = "fontawesome/brands/github"
 link = "https://github.com/gocov/gocov"
 
+# The hosted service's status page (Statuspage behind a Cloudflare redirect),
+# in the footer of every page next to GitHub.
+[[project.extra.social]]
+icon = "lucide/activity"
+link = "https://status.gocov.dev"
+name = "Hosted service status"
+
 [project.markdown_extensions]
 admonition = {}
 attr_list = {}
