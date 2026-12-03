@@ -12,6 +12,10 @@
   // noindex rule for those hosts in case it is.
   "preview_urls": false,
   "workers_dev": false,
+  // Runs before the upload, after the dashboard's build command has written
+  // site/: adds the Markdown copies, llms.txt and llms-full.txt for AI tools.
+  // Here rather than in the dashboard so the step is versioned with the docs.
+  "build": { "command": "python3 scripts/docs-agent-files.py" },
   "assets": {
     "directory": "./site",
     // Serve the generated 404.html instead of a bare Cloudflare 404.
