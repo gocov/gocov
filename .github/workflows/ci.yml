@@ -153,3 +153,7 @@ jobs:
         run: pip install -r requirements-docs.txt
       - name: Build docs site (strict — a broken link fails here, not in production)
         run: zensical build --strict
+      # The step wrangler runs before each deploy (build.command in
+      # wrangler.jsonc): a failure here would otherwise surface only there.
+      - name: Add the files for AI tools
+        run: python3 scripts/docs-agent-files.py
