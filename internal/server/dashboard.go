@@ -23,7 +23,8 @@ import (
 
 const dashStaleAfter = 14 * 24 * time.Hour
 
-// dashDeltaDays is how far back the workspace coverage tile compares.
+// dashDeltaDays is how far back the workspace coverage chart reaches and
+// its delta compares, in UTC days.
 const dashDeltaDays = 30
 
 // dashGroup is one switcher group while the dashboard is assembled: a
@@ -47,6 +48,7 @@ type dashboardDTO struct {
 	Switcher        []wsGroupDTO   `json:"switcher"`
 	Repos           []dashRepoDTO  `json:"repos"`
 	Stats           dashStatsDTO   `json:"stats"`
+	Trend           []dashPointDTO `json:"trend"`
 	Attention       []attentionDTO `json:"attention"`
 }
 
@@ -82,12 +84,22 @@ type dashStatsDTO struct {
 	Coverage *float64 `json:"coverage"`
 	// CoverageDelta is how the workspace's coverage moved over DeltaDays,
 	// on the repos that had a report then (workspaceDelta); null when none
-	// did. DeltaNewer counts the repos it leaves out: reported now, not then.
+	// did — then being the trend's first point, the end of the day DeltaDays
+	// ago. DeltaNewer counts the repos it leaves out: reported now, not then.
 	CoverageDelta *float64 `json:"coverage_delta"`
 	DeltaDays     int      `json:"delta_days"`
 	DeltaNewer    int      `json:"delta_newer"`
 	Reporting     string   `json:"reporting"` // connected / not_connected / broken
 	ReportingAs   string   `json:"reporting_as"`
+}
+
+// dashPointDTO is a day of the workspace coverage chart: the figure as it
+// stood at the day's end (UTC), and the repos it counts from that day on —
+// the ones a jump in the line is owed to rather than to tests that changed.
+type dashPointDTO struct {
+	Date     string   `json:"date"` // YYYY-MM-DD
+	Coverage float64  `json:"coverage"`
+	Joined   []string `json:"joined"`
 }
 
 // attentionDTO is one needs-attention notice as data: which condition
@@ -114,6 +126,7 @@ func (s *Server) handleAPIDashboard(w http.ResponseWriter, r *http.Request) {
 		CanOnboard: currentUser(r) != nil,
 		Switcher:   []wsGroupDTO{},
 		Repos:      []dashRepoDTO{},
+		Trend:      []dashPointDTO{},
 		Attention:  []attentionDTO{},
 	}
 	tracked, err := s.viewerWorkspaces(r)
@@ -312,6 +325,7 @@ func (s *Server) fillCurrent(r *http.Request, dto *dashboardDTO, cur *dashGroup)
 		cur = &dashGroup{key: cur.key, ws: cur.ws}
 	}
 	var covered, total int64
+	names := make(map[int64]string, len(cur.repos))
 	for _, repo := range cur.repos {
 		reports := history[repo.ID]
 		row := dashRepoDTO{
@@ -321,6 +335,7 @@ func (s *Server) fillCurrent(r *http.Request, dto *dashboardDTO, cur *dashGroup)
 			Gate:   "none",
 			Series: sparkSeries(reports),
 		}
+		names[repo.ID] = row.Name
 		latest, base := core.ReportBaseline(reports)
 		if latest != nil {
 			row.Coverage = new(latest.TotalPct)
@@ -349,44 +364,92 @@ func (s *Server) fillCurrent(r *http.Request, dto *dashboardDTO, cur *dashGroup)
 
 	dto.Stats = dashStatsDTO{Coverage: optPct(total > 0, profile.Percent(covered, total)), DeltaDays: dashDeltaDays}
 	if len(history) > 0 {
-		then, err := s.store.DefaultBranchReportsAt(r.Context(), ids, time.Now().AddDate(0, 0, -dashDeltaDays))
+		days := trendDays(time.Now())
+		standings, err := s.store.DefaultBranchStandings(r.Context(), ids, days)
 		if err != nil {
-			// The delta is decoration on the figure; the figure stands without it.
-			s.log.Warn("loading workspace coverage baseline", "err", err)
+			// The chart and the delta are decoration on the figure; the
+			// figure stands without them.
+			s.log.Warn("loading workspace coverage history", "err", err)
 		} else {
-			dto.Stats.CoverageDelta, dto.Stats.DeltaNewer = workspaceDelta(then, history)
+			dto.Stats.CoverageDelta, dto.Stats.DeltaNewer = workspaceDelta(standings)
+			dto.Trend = workspaceTrend(standings, names, days)
 		}
 	}
 	dto.Stats.Reporting, dto.Stats.ReportingAs = dashReporting(cur.ws)
 }
 
-// workspaceDelta is how the workspace's coverage figure moved since then,
-// like for like: on the repos that had a report then, their standing then
-// against their newest report now (history, newest first), weighted by
-// statements. A repo whose first report came later is left out and
-// counted (newer), so the delta measures tests that changed, not repos
-// that joined — a large, thinly tested repo arriving would otherwise read
-// as a drop nobody caused; so does a repo whose default branch moved since,
-// as it has no report then on the branch it reads now. nil when no repo had
-// a report then.
+// trendDays are the moments the workspace chart plots: the ends of the UTC
+// day dashDeltaDays before now's, of each day after it, and of today, which
+// is still to come — so today's standing is every repo's newest report.
+func trendDays(now time.Time) []time.Time {
+	y, m, d := now.UTC().Date()
+	days := make([]time.Time, dashDeltaDays+1)
+	for i := range days {
+		days[i] = time.Date(y, m, d-dashDeltaDays+i+1, 0, 0, 0, 0, time.UTC)
+	}
+	return days
+}
+
+// workspaceDelta is how the workspace's coverage figure moved over the
+// standings (DefaultBranchStandings at trendDays), like for like: on the
+// repos that had a report at the first, their standing then against their
+// newest now, at the last, weighted by statements. A repo whose first
+// report came later is left out and counted (newer), so the delta measures
+// tests that changed, not repos that joined — a large, thinly tested repo
+// arriving would otherwise read as a drop nobody caused; so does a repo
+// whose default branch moved since, as it has no report then on the branch
+// it reads now. nil when no repo had a report then.
 //
 // It is the figure's own movement, not a build's comparison, so none of
 // core's baseline rules (baseline.go) apply: a gate-failing report counts
 // on either side, as it counts in the figure.
-func workspaceDelta(then map[int64]*store.CommitReport, history map[int64][]*store.CommitReport) (delta *float64, newer int) {
+func workspaceDelta(standings map[int64][]*store.CommitReport) (delta *float64, newer int) {
 	var thenCovered, thenTotal, nowCovered, nowTotal int64
-	for id, reports := range history {
-		old := then[id]
+	for _, at := range standings {
+		old, cur := at[0], at[len(at)-1]
 		if old == nil {
 			newer++
 			continue
 		}
-		cur := reports[0]
 		thenCovered, thenTotal = thenCovered+old.CoveredStmts, thenTotal+old.TotalStmts
 		nowCovered, nowTotal = nowCovered+cur.CoveredStmts, nowTotal+cur.TotalStmts
 	}
 	return optPct(thenTotal > 0 && nowTotal > 0,
 		profile.Percent(nowCovered, nowTotal)-profile.Percent(thenCovered, thenTotal)), newer
+}
+
+// workspaceTrend is the workspace's coverage figure at the end of each of
+// days: every repo's standing then, weighted by statements, as the figure
+// is now — so the last point is the figure. Unlike the delta it counts every
+// repo, so a repo arriving moves the line; the point names it (by names,
+// the rows'), unless it is the first point, where the chart starts. Days
+// before any repo had statements have no point.
+func workspaceTrend(standings map[int64][]*store.CommitReport, names map[int64]string, days []time.Time) []dashPointDTO {
+	points := []dashPointDTO{}
+	for i, end := range days {
+		var covered, total int64
+		joined := []string{}
+		for id, at := range standings {
+			cr := at[i]
+			if cr == nil {
+				continue
+			}
+			covered, total = covered+cr.CoveredStmts, total+cr.TotalStmts
+			if len(points) > 0 && at[i-1] == nil {
+				joined = append(joined, names[id])
+			}
+		}
+		if total == 0 {
+			continue
+		}
+		slices.Sort(joined)
+		points = append(points, dashPointDTO{
+			Date:     end.AddDate(0, 0, -1).Format(time.DateOnly),
+			Coverage: profile.Percent(covered, total),
+			Joined:   joined,
+		})
+	}
+	return points
 }
 
 // attention returns the needs-attention entries a repo warrants: a failing

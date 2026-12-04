@@ -81,12 +81,13 @@ section is only there when something did; when more than three repos share a pro
 that opens the table filtered to them. A repo without a gate says **Set a gate** in its row. **Add a repository**
 opens the same snippet again for the next repo in the workspace.
 
-**Workspace coverage** at the top is every repo's latest coverage on its default branch, weighted by its statements,
-with how it moved over the last 30 days. The move compares only the repos that had already uploaded 30 days ago, so a
-repo that joined since, however large or thinly tested, does not show up as a drop; the tile says how many it leaves
-out.
+**Workspace coverage** at the top is every repo's latest coverage on its default branch, weighted by its statements.
+Under it, a chart follows that figure day by day over the last 30 days. A repo that starts uploading moves the line on
+the day it arrives, so that day carries a ring, named under the chart. The change beside the figure leaves those
+arrivals out: it compares only the repos that had already uploaded 30 days ago, so a large, thinly tested repo joining
+does not read as a drop, and it says how many repos it leaves out.
 
-![The dashboard: workspace coverage and its 30-day change, how many gates are passing, and one row per repository with its coverage, delta, 30-day trend and gate](assets/dashboard.png)
+![The dashboard: workspace coverage with its 30-day change and chart, the gates passing and the forge connection beside it, a failing gate under Needs attention, and one row per repository with its coverage, delta, recent trend and gate](assets/dashboard.png)
 
 Each repo page graphs coverage over time and links every upload; each workspace links to a **settings** page where you
 can reveal and rotate the upload token (rotating kills the old one immediately), set the default branch and the gates

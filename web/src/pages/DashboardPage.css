@@ -1,0 +1,8 @@
+/* The workspace's figure and its chart, with the other stats in a column beside it. */
+.DashboardPage__overview {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-2);
+}
+
+@media (max-width: 720px) {
+  .DashboardPage__overview { grid-template-columns: minmax(0, 1fr); }
+}

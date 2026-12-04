@@ -83,27 +83,99 @@ func TestWorkspaceDelta(t *testing.T) {
 	report := func(covered, total int64) *store.CommitReport {
 		return &store.CommitReport{CoveredStmts: covered, TotalStmts: total}
 	}
-	history := map[int64][]*store.CommitReport{
-		1: {report(60, 100), report(50, 100)}, // api, newest first
-		2: {report(80, 200)},                  // billing, unchanged
-		3: {report(10, 1000)},                 // legacy, joined since
-	}
 	for _, tc := range []struct {
 		name      string
-		then      map[int64]*store.CommitReport
+		standings map[int64][]*store.CommitReport // then, now
 		want      *float64
 		wantNewer int
 	}{
-		{"no repo reported then", map[int64]*store.CommitReport{}, nil, 3},
-		// Then (50+80)/300 = 43.33%, now on the same repos (60+80)/300 = 46.67%.
-		{"like for like", map[int64]*store.CommitReport{1: report(50, 100), 2: report(80, 200)}, new(10.0 / 3), 1},
-		{"no statements then", map[int64]*store.CommitReport{2: report(0, 0)}, nil, 2},
+		{"no repo reported then", map[int64][]*store.CommitReport{
+			1: {nil, report(60, 100)},
+			2: {nil, report(80, 200)},
+		}, nil, 2},
+		// Then (50+80)/300 = 43.33%, now on the same repos (60+80)/300 =
+		// 46.67%; legacy joined since.
+		{"like for like", map[int64][]*store.CommitReport{
+			1: {report(50, 100), report(60, 100)},
+			2: {report(80, 200), report(80, 200)},
+			3: {nil, report(10, 1000)},
+		}, new(10.0 / 3), 1},
+		{"no statements then", map[int64][]*store.CommitReport{
+			1: {nil, report(60, 100)},
+			2: {report(0, 0), report(0, 0)},
+		}, nil, 1},
 	} {
-		got, newer := workspaceDelta(tc.then, history)
+		got, newer := workspaceDelta(tc.standings)
 		if (got == nil) != (tc.want == nil) || got != nil && math.Abs(*got-*tc.want) > 1e-9 || newer != tc.wantNewer {
 			t.Errorf("%s: delta, newer = %v, %d; want %v, %d", tc.name, got, newer, tc.want, tc.wantNewer)
 		}
 	}
+}
+
+// The chart's days end at UTC midnights: the day 30 days back, every day
+// since, and today, whatever the server's own zone.
+func TestTrendDays(t *testing.T) {
+	now := time.Date(2026, 12, 4, 23, 30, 0, 0, time.FixedZone("UTC-5", -5*3600)) // 5 December, 04:30 UTC
+	days := trendDays(now)
+	if len(days) != dashDeltaDays+1 {
+		t.Fatalf("days = %d, want %d", len(days), dashDeltaDays+1)
+	}
+	if first, last := days[0], days[len(days)-1]; !first.Equal(time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)) ||
+		!last.Equal(time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("days run %v to %v, want the ends of 5 November and 5 December", first, last)
+	}
+	for i := 1; i < len(days); i++ {
+		if d := days[i].Sub(days[i-1]); d != 24*time.Hour {
+			t.Fatalf("days %d and %d are %v apart", i-1, i, d)
+		}
+	}
+}
+
+// The chart is the figure day by day: every repo's standing at each day's
+// end, a repo counted from the day its first report lands, and named there.
+func TestWorkspaceTrend(t *testing.T) {
+	days := []time.Time{ // the ends of 4 to 7 November
+		time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 11, 7, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC),
+	}
+	report := func(covered, total int64) *store.CommitReport {
+		return &store.CommitReport{CoveredStmts: covered, TotalStmts: total}
+	}
+	before, after := report(50, 100), report(60, 100)
+	api := []*store.CommitReport{before, before, after, after}
+	billing := []*store.CommitReport{nil, nil, report(80, 200), report(80, 200)}
+	names := map[int64]string{1: "api", 2: "billing"}
+
+	type point struct {
+		date     string
+		coverage float64
+		joined   []string
+	}
+	check := func(name string, got []dashPointDTO, want []point) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: points = %+v, want %d", name, got, len(want))
+		}
+		for i, w := range want {
+			if p := got[i]; p.Date != w.date || math.Abs(p.Coverage-w.coverage) > 1e-9 || !slices.Equal(p.Joined, w.joined) {
+				t.Errorf("%s: point %d = %+v, want %s at %.2f%%, joined %v", name, i, p, w.date, w.coverage, w.joined)
+			}
+		}
+	}
+	check("both", workspaceTrend(map[int64][]*store.CommitReport{1: api, 2: billing}, names, days), []point{
+		{"2026-11-04", 50, []string{}},
+		{"2026-11-05", 50, []string{}},
+		{"2026-11-06", 140.0 / 3, []string{"billing"}}, // (60+80)/300
+		{"2026-11-07", 140.0 / 3, []string{}},
+	})
+	// Nothing reported by the first day: the chart starts on the first day
+	// there is a figure, and names nobody there.
+	check("billing alone", workspaceTrend(map[int64][]*store.CommitReport{2: billing}, names, days), []point{
+		{"2026-11-06", 40, []string{}},
+		{"2026-11-07", 40, []string{}},
+	})
 }
 
 // The dashboard compares each repo's newest report with the one it had 30
@@ -139,13 +211,28 @@ func TestAPIDashboardCoverageDelta(t *testing.T) {
 		}
 	}
 
-	got := decodeJSON[dashboardDTO](t, get(f, "/api/ui/dashboard")).Stats
+	dash := decodeJSON[dashboardDTO](t, get(f, "/api/ui/dashboard"))
+	got := dash.Stats
 	if got.CoverageDelta == nil || math.Abs(*got.CoverageDelta-3.333) > 0.01 || got.DeltaNewer != 1 || got.DeltaDays != 30 {
 		t.Errorf("stats = %+v, want +3.33 on api and billing over 30 days, legacy counted aside", got)
 	}
 	// 150/1300 across all three.
 	if got.Coverage == nil || math.Abs(*got.Coverage-11.538) > 0.01 {
 		t.Errorf("coverage = %v, want 11.54%% across all three", got.Coverage)
+	}
+
+	// The chart runs from api and billing's standing 30 days ago, (50+80)/300,
+	// to the figure, and names legacy on the day it arrived.
+	trend := dash.Trend
+	if len(trend) != 31 {
+		t.Fatalf("trend = %d points, want 31", len(trend))
+	}
+	if first, last := trend[0], trend[len(trend)-1]; math.Abs(first.Coverage-43.333) > 0.01 || math.Abs(last.Coverage-*got.Coverage) > 1e-9 {
+		t.Errorf("trend runs %.3f%% to %.3f%%, want 43.333%% to the figure", first.Coverage, last.Coverage)
+	}
+	arrived := time.Now().Add(-5 * day).UTC().Format(time.DateOnly)
+	if i := slices.IndexFunc(trend, func(p dashPointDTO) bool { return len(p.Joined) > 0 }); i < 0 || trend[i].Date != arrived || !slices.Equal(trend[i].Joined, []string{"legacy"}) {
+		t.Errorf("trend = %+v, want legacy named on %s", trend, arrived)
 	}
 }
 

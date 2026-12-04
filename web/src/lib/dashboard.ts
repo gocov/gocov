@@ -3,7 +3,7 @@
 // filter and sort semantics, are the ones the Go dashboard this replaced had
 // (collectAttention in internal/server/dashboard.go, and its inline script).
 
-import type { AttentionItem, DashRepo, DashStats } from "./api/types";
+import type { AttentionItem, DashPoint, DashRepo, DashStats } from "./api/types";
 import { pct, plural, sig4, trend } from "./format";
 import { routes } from "./urls";
 
@@ -147,6 +147,22 @@ export function coverageHint(stats: DashStats): { delta: number | null; text: st
   const span = `in ${plural(stats.delta_days, "day")}`;
   if (trend(stats.coverage_delta) === "flat") return { delta: null, text: `no change ${span}${aside}` };
   return { delta: stats.coverage_delta, text: span + aside };
+}
+
+/**
+ * The line under the workspace chart when repositories started counting in
+ * it, naming the rings: the line moves on those days because the workspace
+ * grew, not because its tests changed. null when none did. Past
+ * attentionFoldAt it only counts them, as the notices fold; hovering a ring
+ * names it.
+ */
+export function joinedNote(points: DashPoint[]): string | null {
+  const joins = points.flatMap((p) => p.joined.map((name) => ({ name, date: p.date })));
+  const [only] = joins;
+  if (only === undefined) return null;
+  if (joins.length === 1) return `The ring marks ${only.name} starting to count on ${only.date}.`;
+  if (joins.length > attentionFoldAt) return `Rings mark the days ${joins.length} repositories started counting.`;
+  return `Rings mark repositories starting to count: ${joins.map((j) => `${j.name} on ${j.date}`).join(", ")}.`;
 }
 
 export type RepoFilter = "all" | "failing" | "stale" | "nogate";

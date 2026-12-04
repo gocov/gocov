@@ -4,6 +4,7 @@ import {
   attentionRows,
   compareRepos,
   coverageHint,
+  joinedNote,
   repoCounts,
   repoMatches,
   visibleRepos,
@@ -192,4 +193,18 @@ test("without a comparison the tile says how the figure is made", () => {
     text: "weighted by statements",
   });
   expect(coverageHint(stats({ coverage: null, coverage_delta: null }))).toEqual({ delta: null, text: "no uploads yet" });
+});
+
+test("the chart's rings are named under it: by name and day, then only counted", () => {
+  const day = (date: string, joined: string[] = []) => ({ date, coverage: 70, joined });
+  expect(joinedNote([day("2026-11-14"), day("2026-11-15")])).toBeNull();
+  expect(joinedNote([day("2026-11-14"), day("2026-11-15", ["billing"])])).toBe(
+    "The ring marks billing starting to count on 2026-11-15.",
+  );
+  expect(joinedNote([day("2026-11-14"), day("2026-11-15", ["billing", "web"]), day("2026-11-20", ["api"])])).toBe(
+    "Rings mark repositories starting to count: billing on 2026-11-15, web on 2026-11-15, api on 2026-11-20.",
+  );
+  expect(joinedNote([day("2026-11-14", ["a", "b"]), day("2026-11-15", ["c", "d"])])).toBe(
+    "Rings mark the days 4 repositories started counting.",
+  );
 });

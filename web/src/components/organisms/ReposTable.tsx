@@ -127,7 +127,8 @@ export function ReposTable({ repos, settings }: { repos: DashRepo[]; settings: b
                   <th>Repository</th>
                   <th>Coverage</th>
                   <th className="num">Δ</th>
-                  <th className="hide-sm">30 days</th>
+                  {/* The last dozen uploads on the default branch, however long they took. */}
+                  <th className="hide-sm">Trend</th>
                   <th>Gate</th>
                   <th className="hide-sm">Last upload</th>
                 </tr>

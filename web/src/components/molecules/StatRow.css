@@ -11,6 +11,12 @@
 .StatTile__value { font-size: var(--font-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
 .StatTile__hint { color: var(--muted); font-size: var(--font-sm); }
 
+/* Stacked only where there is room beside it; narrower, it is any other row. */
+@media (min-width: 721px) {
+  .StatRow--stacked { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; }
+  .StatRow--stacked .StatTile + .StatTile { border-left: none; border-top: 1px solid var(--border); }
+}
+
 @media (max-width: 720px) {
   .StatRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .StatTile:nth-child(odd) { border-left: none; }

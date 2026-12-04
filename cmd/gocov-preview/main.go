@@ -128,7 +128,7 @@ func main() {
 			CommitSHA: fmt.Sprintf("%040x", i),
 			Branch:    "main",
 			Format:    "go",
-			TotalPct:  pct, CoveredStmts: int64(pct * 10), TotalStmts: 1000,
+			TotalPct:  pct, CoveredStmts: int64(pct * 2.5), TotalStmts: 250,
 			CreatedAt: base.Add(time.Duration(i) * 24 * time.Hour),
 		}
 		if i%15 == 7 {
@@ -306,6 +306,50 @@ func main() {
 	blobKey := fmt.Sprintf("source/%d/%s/%s", repo.ID, srcUpload.CommitSHA, file.Path)
 	if err := blobs.Put(ctx, blobKey, []byte(chargeSource)); err != nil {
 		log.Fatal(err)
+	}
+
+	// The rest of acme, so its dashboard reads like a workspace's: repos of
+	// other sizes and ages, one under its gate, and one that started
+	// uploading within the month — the ring on the workspace chart, and the
+	// repo its coverage tile leaves out of the comparison. widgets is the
+	// small one (250 statements, as its own reports above).
+	for i, r := range []struct {
+		name        string
+		gate        *float64
+		stmts       int64
+		days, every int
+		from, to    float64
+	}{
+		{"api", new(float64(60)), 3200, 60, 1, 61, 67},
+		{"web", new(float64(75)), 2400, 50, 2, 76.5, 73.8},
+		{"billing", nil, 1400, 12, 1, 46, 49},
+	} {
+		other := &store.Repo{
+			Forge: "bitbucket", Slug: "acme/" + r.name, Token: "tok-" + r.name,
+			DefaultBranch: "main", Gate: store.Gate{MinCoverage: r.gate},
+		}
+		if err := st.CreateRepo(ctx, other); err != nil {
+			log.Fatal(err)
+		}
+		noise := rand.New(rand.NewSource(int64(i)))
+		// Oldest first, as uploads arrive; a steady drift from one figure
+		// to the other, with a little noise.
+		for d := r.days; d >= 0; d -= r.every {
+			pct := r.to - (r.to-r.from)*float64(d)/float64(r.days) + noise.Float64() - 0.5
+			covered := int64(pct / 100 * float64(r.stmts))
+			u := &store.Upload{
+				RepoID: other.ID, CommitSHA: fmt.Sprintf("%02x%038x", other.ID, d), Branch: "main", Format: "go",
+				TotalPct: profile.Percent(covered, r.stmts), CoveredStmts: covered, TotalStmts: r.stmts,
+				CreatedAt: time.Now().Add(-time.Duration(d)*24*time.Hour - 3*time.Hour),
+			}
+			u.GateFailed = r.gate != nil && u.TotalPct < *r.gate
+			if err := st.CreateUpload(ctx, u, nil); err != nil {
+				log.Fatal(err)
+			}
+			if err := st.UpsertCommitReport(ctx, reportFor(u)); err != nil {
+				log.Fatal(err)
+			}
+		}
 	}
 
 	// GitHub and Bitbucket workspaces in the connection states One-Click
