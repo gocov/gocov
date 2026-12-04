@@ -1,5 +1,8 @@
 # GitLab CI
 
+Include the [gocov component](https://gitlab.com/gocov/gocov) after your tests; it uploads with a masked `GOCOV_TOKEN`
+variable, or with no secret at all through GitLab's OIDC ID token.
+
 1. Add `GOCOV_TOKEN` under **Settings → CI/CD → Variables** on the group or project, holding your workspace's
    [upload token](getting-started.md). Mark it **masked**, but **not protected** — GitLab checks "Protect variable" by
    default, and protected variables never reach merge request pipelines. (Or add nothing and
