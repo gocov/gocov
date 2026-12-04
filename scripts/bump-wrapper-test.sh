@@ -82,7 +82,7 @@ check_bump() {
     fail "$repo ($what): CHANGELOG.md has a heading twice: $(grep '^## ' "$d/CHANGELOG.md" | sort | uniq -d | tr '\n' ' ')"
   # The entry, as the release notes will carry it: the pin, then what waited.
   notes "$d/CHANGELOG.md" "$want" >"$work/notes"
-  sed -n 1p "$work/notes" | grep -qF "gocov CLI v99.0.0 (was $pin)." ||
+  grep -qF "gocov CLI v99.0.0 (was $pin)." <<<"$(sed -n 1p "$work/notes")" ||
     fail "$repo ($what): the $want entry does not start with the line for v99.0.0"
   [ "$(sed 1d "$work/notes")" = "$expect" ] ||
     fail "$repo ($what): the $want entry does not carry the waiting lines as they were"
