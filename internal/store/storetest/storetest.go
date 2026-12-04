@@ -46,7 +46,7 @@ func Run(t *testing.T, newStore func(*testing.T) store.Store) {
 	t.Run("ListWorkspaceRepos", func(t *testing.T) { listWorkspaceRepos(t, newStore) })
 	t.Run("DefaultBranchReportsLatest", func(t *testing.T) { defaultBranchReportsLatest(t, newStore) })
 	t.Run("DefaultBranchReports", func(t *testing.T) { defaultBranchReports(t, newStore) })
-	t.Run("DefaultBranchReportsAt", func(t *testing.T) { defaultBranchReportsAt(t, newStore) })
+	t.Run("DefaultBranchStandings", func(t *testing.T) { defaultBranchStandings(t, newStore) })
 	t.Run("JudgedGateRoundTrip", func(t *testing.T) { judgedGateRoundTrip(t, newStore) })
 	t.Run("LatestPassedUploadAndRecentBranches", func(t *testing.T) { latestPassedUploadAndRecentBranches(t, newStore) })
 	t.Run("StoreContractEdges", func(t *testing.T) { storeContractEdges(t, newStore) })
@@ -1717,12 +1717,13 @@ func defaultBranchReports(t *testing.T, newStore func(*testing.T) store.Store) {
 	}
 }
 
-// DefaultBranchReportsAt reads each repo's standing at a moment past: the
+// DefaultBranchStandings reads each repo's standing at each moment: the
 // newest default-branch report first seen by then — never a later one, a PR
-// build or another branch's — and nothing for a repo that had none yet.
-// The moments are the reports' own created_at as UpsertCommitReport set
-// them, so the test holds whichever clock stamped them.
-func defaultBranchReportsAt(t *testing.T, newStore func(*testing.T) store.Store) {
+// build or another branch's — nothing for a repo that had none yet, and the
+// one before when nothing landed in between. The moments are the reports'
+// own created_at as UpsertCommitReport set them, so the test holds whichever
+// clock stamped them.
+func defaultBranchStandings(t *testing.T, newStore func(*testing.T) store.Store) {
 	st := newStore(t)
 	ctx := t.Context()
 	a := &store.Repo{Forge: "github", Slug: "acme/a", Token: "ta", DefaultBranch: "main"}
@@ -1748,36 +1749,44 @@ func defaultBranchReportsAt(t *testing.T, newStore func(*testing.T) store.Store)
 		}
 		seen[cr.CommitSHA] = cr.CreatedAt
 		// Apart by more than a timestamp's resolution, so "by then" is
-		// never a tie.
+		// never a tie and a moment fits between any two.
 		time.Sleep(2 * time.Millisecond)
 	}
-	standing := func(at time.Time) map[int64]string {
-		t.Helper()
-		got, err := st.DefaultBranchReportsAt(ctx, []int64{a.ID, b.ID, 999}, at)
+	before := seen["a1"].Add(-time.Millisecond)
+	later := time.Now().Add(time.Hour)
+	for _, tc := range []struct {
+		name string
+		at   []time.Time
+		want map[int64][]string // "" where a repo had no report yet
+	}{
+		{"no moments", nil, map[int64][]string{}},
+		{"before any report", []time.Time{before}, map[int64][]string{}},
+		{"one report at a time", []time.Time{before, seen["a1"], seen["b1"], seen["b1"].Add(time.Millisecond), later},
+			map[int64][]string{a.ID: {"", "a1", "a2", "a2", "a3"}, b.ID: {"", "", "b1", "b1", "b1"}}},
+		{"two in one step", []time.Time{before, seen["b1"], later},
+			map[int64][]string{a.ID: {"", "a2", "a3"}, b.ID: {"", "b1", "b1"}}},
+		{"a standing at the first", []time.Time{seen["a2"], later},
+			map[int64][]string{a.ID: {"a2", "a3"}, b.ID: {"", "b1"}}},
+	} {
+		got, err := st.DefaultBranchStandings(ctx, []int64{a.ID, b.ID, 999}, tc.at)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := map[int64]string{}
-		for id, cr := range got {
-			if cr.DiffCoverage != nil {
-				t.Errorf("%s carries diff coverage; it is not loaded", cr.CommitSHA)
+		shas := map[int64][]string{}
+		for id, standings := range got {
+			for _, cr := range standings {
+				sha := ""
+				if cr != nil {
+					sha = cr.CommitSHA
+					if cr.DiffCoverage != nil {
+						t.Errorf("%s carries diff coverage; it is not loaded", cr.CommitSHA)
+					}
+				}
+				shas[id] = append(shas[id], sha)
 			}
-			out[id] = cr.CommitSHA
 		}
-		return out
-	}
-	for _, tc := range []struct {
-		name string
-		at   time.Time
-		want map[int64]string
-	}{
-		{"before any report", seen["a1"].Add(-time.Millisecond), map[int64]string{}},
-		{"at a1", seen["a1"], map[int64]string{a.ID: "a1"}},
-		{"at b1", seen["b1"], map[int64]string{a.ID: "a2", b.ID: "b1"}},
-		{"now", time.Now().Add(time.Hour), map[int64]string{a.ID: "a3", b.ID: "b1"}},
-	} {
-		if got := standing(tc.at); !maps.Equal(got, tc.want) {
-			t.Errorf("%s: standing = %v, want %v", tc.name, got, tc.want)
+		if !maps.EqualFunc(shas, tc.want, slices.Equal[[]string]) {
+			t.Errorf("%s: standings = %v, want %v", tc.name, shas, tc.want)
 		}
 	}
 }

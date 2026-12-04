@@ -1359,28 +1359,10 @@ func (s *Store) ListBranchCommitReports(ctx context.Context, repoID int64, branc
 	return collect(rows, s.scanCommitReport)
 }
 
-func (s *Store) DefaultBranchReports(ctx context.Context, repoIDs []int64, limit int) (map[int64][]*store.CommitReport, error) {
-	return s.defaultBranchReports(ctx, repoIDs, limit, nil)
-}
-
-func (s *Store) DefaultBranchReportsAt(ctx context.Context, repoIDs []int64, at time.Time) (map[int64]*store.CommitReport, error) {
-	history, err := s.defaultBranchReports(ctx, repoIDs, 1, &at)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[int64]*store.CommitReport, len(history))
-	for id, reports := range history {
-		out[id] = reports[0]
-	}
-	return out, nil
-}
-
-// defaultBranchReports is both reads: one lateral index walk per repo, in
-// one round trip, newest first — from the first report seen by at, when at
-// is set (ids rise with created_at, so the walk passes over the ones a repo
-// received since). diff_coverage is the one heavy column and nothing here
-// reads it.
-func (s *Store) defaultBranchReports(ctx context.Context, repoIDs []int64, limit int, at *time.Time) (map[int64][]*store.CommitReport, error) {
+// defaultBranchCols is commitReportCols as the default-branch reads select
+// them, from a lateral named cr: diff_coverage is the one heavy column, and
+// nothing that reads these needs it.
+var defaultBranchCols = func() string {
 	var cols []string
 	for c := range strings.SplitSeq(commitReportCols, ",") {
 		c = strings.TrimSpace(c)
@@ -1390,15 +1372,20 @@ func (s *Store) defaultBranchReports(ctx context.Context, repoIDs []int64, limit
 			cols = append(cols, "cr."+c)
 		}
 	}
+	return strings.Join(cols, ", ")
+}()
+
+// DefaultBranchReports walks each repo's index lateral, all in one round
+// trip.
+func (s *Store) DefaultBranchReports(ctx context.Context, repoIDs []int64, limit int) (map[int64][]*store.CommitReport, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT `+strings.Join(cols, ", ")+` FROM repos r CROSS JOIN LATERAL (
+		SELECT `+defaultBranchCols+` FROM repos r CROSS JOIN LATERAL (
 			SELECT * FROM commit_reports
 			WHERE repo_id = r.id AND branch = r.default_branch AND pr_id = ''
-				AND ($3::timestamptz IS NULL OR created_at <= $3)
 			ORDER BY id DESC LIMIT $2
 		) cr
 		WHERE r.id = ANY($1)
-		ORDER BY cr.repo_id, cr.id DESC`, repoIDs, limitArg(limit), at)
+		ORDER BY cr.repo_id, cr.id DESC`, repoIDs, limitArg(limit))
 	if err != nil {
 		return nil, err
 	}
@@ -1411,6 +1398,78 @@ func (s *Store) defaultBranchReports(ctx context.Context, repoIDs []int64, limit
 		out[cr.RepoID] = append(out[cr.RepoID], cr)
 	}
 	return out, nil
+}
+
+// DefaultBranchStandings finds each repo's standing at the first moment,
+// the newest id seen by then; every report after it has a higher id (none
+// seen by then does), so the rest is a range scan on the index rather than
+// a walk of the repo's whole history. Each of those reports belongs to the
+// first moment at or after it, and only the newest of a moment's comes
+// back; a moment none landed in keeps the one before it.
+func (s *Store) DefaultBranchStandings(ctx context.Context, repoIDs []int64, at []time.Time) (map[int64][]*store.CommitReport, error) {
+	out := map[int64][]*store.CommitReport{}
+	if len(at) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT cr.moment, `+defaultBranchCols+` FROM repos r
+		LEFT JOIN LATERAL (
+			SELECT id FROM commit_reports
+			WHERE repo_id = r.id AND branch = r.default_branch AND pr_id = ''
+			  AND created_at <= ($2::timestamptz[])[1]
+			ORDER BY id DESC LIMIT 1
+		) standing ON true
+		CROSS JOIN LATERAL (
+			SELECT 1::bigint AS moment, * FROM commit_reports WHERE id = standing.id
+			UNION ALL
+			(SELECT DISTINCT ON (moment) * FROM (
+				SELECT (SELECT min(m.i) FROM unnest($2::timestamptz[]) WITH ORDINALITY m(at, i)
+				        WHERE m.at >= c.created_at) AS moment, c.*
+				FROM commit_reports c
+				WHERE c.repo_id = r.id AND c.branch = r.default_branch AND c.pr_id = ''
+				  AND c.id > coalesce(standing.id, 0)
+			) later WHERE moment IS NOT NULL ORDER BY moment, id DESC)
+		) cr
+		WHERE r.id = ANY($1)`, repoIDs, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var moment int64
+		cr, err := s.scanCommitReport(momentRow{rows, &moment})
+		if err != nil {
+			return nil, err
+		}
+		standings := out[cr.RepoID]
+		if standings == nil {
+			standings = make([]*store.CommitReport, len(at))
+			out[cr.RepoID] = standings
+		}
+		standings[moment-1] = cr
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, standings := range out {
+		for i := 1; i < len(standings); i++ {
+			if standings[i] == nil {
+				standings[i] = standings[i-1]
+			}
+		}
+	}
+	return out, nil
+}
+
+// momentRow scans a row that leads with the moment it answers before the
+// commit report's own columns.
+type momentRow struct {
+	rowScanner
+	moment *int64
+}
+
+func (r momentRow) Scan(dest ...any) error {
+	return r.rowScanner.Scan(append([]any{r.moment}, dest...)...)
 }
 
 func (s *Store) scanCommitReport(row rowScanner) (*store.CommitReport, error) {

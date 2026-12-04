@@ -1,0 +1,17 @@
+.ChartFrame { display: block; width: 100%; height: auto; overflow: visible; }
+.ChartFrame__grid { stroke: var(--border); stroke-width: 1; }
+.ChartFrame__thresh { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; }
+.ChartFrame__area { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: none; }
+.ChartFrame__line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ChartFrame__label { fill: var(--muted); font-family: var(--sans); font-size: var(--font-sm); }
+.ChartFrame__label--current { fill: var(--text); font-weight: 600; }
+
+.ChartFrame__hit { fill: transparent; }
+.ChartFrame__point { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; opacity: 0; }
+.ChartFrame__column:hover .ChartFrame__point,
+.ChartFrame__column--dot .ChartFrame__point,
+.ChartFrame__column--ring .ChartFrame__point,
+.ChartFrame__column--bad .ChartFrame__point { opacity: 1; }
+.ChartFrame__column--ring .ChartFrame__point { fill: var(--surface); stroke: var(--text); }
+.ChartFrame__column--ring:hover .ChartFrame__point { fill: var(--text); }
+.ChartFrame__column--bad .ChartFrame__point { fill: var(--bad); }

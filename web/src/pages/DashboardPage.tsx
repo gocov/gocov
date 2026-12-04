@@ -6,15 +6,18 @@ import { Card, EmptyState, PageHeader, QueryBoundary, SectionHeader, StatRow, St
 import { AttentionList } from "@/components/organisms/AttentionList";
 import { ReposTable } from "@/components/organisms/ReposTable";
 import { SetupChecklist } from "@/components/organisms/SetupChecklist";
+import { WorkspaceChart } from "@/components/organisms/WorkspaceChart";
 import { WorkspaceSwitcher } from "@/components/organisms/WorkspaceSwitcher";
 import { dashboardQuery, revealWorkspaceToken, setupQuery, setupStatusQuery } from "@/lib/api/queries";
 import type { Dashboard, DashStats, WorkspaceGroup } from "@/lib/api/types";
-import { pct, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { useUrlNotice } from "@/lib/notice";
 import { readStored, writeStored } from "@/lib/storage";
 import { usePageTitle } from "@/lib/title";
 import { routes } from "@/lib/urls";
-import { attentionRows, coverageHint, repoCounts } from "@/lib/dashboard";
+import { attentionRows, coverageHint, joinedNote, repoCounts } from "@/lib/dashboard";
+import { plottable } from "@/lib/trend";
+import "./DashboardPage.css";
 
 /** The codes the connect redirects carry, said the way this page can act on them. */
 const connectNotices = {
@@ -129,26 +132,91 @@ function NoWorkspace({ canOnboard }: { canOnboard: boolean }) {
   );
 }
 
-function Workspace({ data, current }: { data: Dashboard; current: WorkspaceGroup }) {
-  const { stats, repos, attention, can_onboard: canOnboard } = data;
-  const { pathname } = useLocation();
-  const notices = attentionRows(attention, pathname);
+/**
+ * The figures above the table. With a month of the workspace's coverage to
+ * draw, the figure gets a card of its own with the chart under it and the
+ * other two stand beside it; without one, three tiles in a row.
+ */
+function Overview({ data }: { data: Dashboard }) {
+  const { stats, repos, trend } = data;
   const reporting = reportingStates[stats.reporting];
-  const setup = setupRoute(current);
-  const hasReports = repos.some((r) => r.coverage !== null);
   // The tiles count the rows the filter tabs count: every gate is pass, fail or none.
   const counts = repoCounts(repos);
   const gated = counts.all - counts.nogate;
-  const coverage = coverageHint(stats);
+  const hint = coverageHint(stats);
+  const chart = plottable(trend);
+  const note = joinedNote(trend);
+
+  const coverage = (
+    <StatTile
+      label="Workspace coverage"
+      value={<CoverageFigure value={stats.coverage} size={chart ? "lg" : "md"} />}
+      hint={
+        hint.delta === null ? (
+          hint.text
+        ) : (
+          <>
+            <Delta value={hint.delta} /> {hint.text}
+          </>
+        )
+      }
+    />
+  );
+  const gates = (
+    <StatTile
+      label="Gates passing"
+      value={gated - counts.failing}
+      hint={`of ${gated} with a gate${counts.stale > 0 ? ` · ${counts.stale} stale` : ""}`}
+    />
+  );
+  const connection = (
+    <StatTile
+      label="Reporting"
+      value={<Chip tone={reporting.tone}>{reporting.label}</Chip>}
+      hint={stats.reporting_as === "" ? undefined : <>as <Mono>{stats.reporting_as}</Mono></>}
+    />
+  );
+
+  if (!chart) {
+    return (
+      <StatRow>
+        {coverage}
+        {gates}
+        {connection}
+      </StatRow>
+    );
+  }
+  return (
+    <div className="DashboardPage__overview">
+      <Card>
+        {coverage}
+        <Card.Body>
+          <div className="stack stack-1">
+            <WorkspaceChart points={trend} />
+            {note !== null && <p className="muted small">{note}</p>}
+          </div>
+        </Card.Body>
+      </Card>
+      <StatRow stacked>
+        {gates}
+        {connection}
+      </StatRow>
+    </div>
+  );
+}
+
+function Workspace({ data, current }: { data: Dashboard; current: WorkspaceGroup }) {
+  const { repos, attention, can_onboard: canOnboard } = data;
+  const { pathname } = useLocation();
+  const notices = attentionRows(attention, pathname);
+  const setup = setupRoute(current);
+  const hasReports = repos.some((r) => r.coverage !== null);
 
   return (
     <div className="stack stack-3">
       <PageHeader
         title={<WorkspaceSwitcher current={current} groups={data.switcher} canOnboard={canOnboard} />}
-        meta={
-          plural(current.repo_count, "repository", "repositories") +
-          (stats.coverage === null ? "" : ` · ${pct(stats.coverage)} covered`)
-        }
+        meta={plural(current.repo_count, "repository", "repositories")}
         actions={
           <>
             {current.tracked && (
@@ -168,31 +236,7 @@ function Workspace({ data, current }: { data: Dashboard; current: WorkspaceGroup
         <SetupSection key={`${current.forge}/${current.prefix}`} ws={current} hasReports={hasReports} />
       )}
 
-      <StatRow>
-        <StatTile
-          label="Workspace coverage"
-          value={<CoverageFigure value={stats.coverage} size="md" />}
-          hint={
-            coverage.delta === null ? (
-              coverage.text
-            ) : (
-              <>
-                <Delta value={coverage.delta} /> {coverage.text}
-              </>
-            )
-          }
-        />
-        <StatTile
-          label="Gates passing"
-          value={gated - counts.failing}
-          hint={`of ${gated} with a gate${counts.stale > 0 ? ` · ${counts.stale} stale` : ""}`}
-        />
-        <StatTile
-          label="Reporting"
-          value={<Chip tone={reporting.tone}>{reporting.label}</Chip>}
-          hint={stats.reporting_as === "" ? undefined : <>as <Mono>{stats.reporting_as}</Mono></>}
-        />
-      </StatRow>
+      <Overview data={data} />
 
       {notices.length > 0 && (
         <section className="stack stack-1">

@@ -77,6 +77,13 @@ export interface Dashboard {
   switcher: WorkspaceGroup[];
   repos: DashRepo[];
   stats: DashStats;
+  /**
+   * The workspace's coverage figure at the end of each UTC day, oldest
+   * first, over the last `stats.delta_days` days and the day before them;
+   * the last is the figure. Days before any repository reported are left
+   * out, so it may be shorter, or empty.
+   */
+  trend: DashPoint[];
   attention: AttentionItem[];
 }
 
@@ -121,6 +128,18 @@ export interface DashStats {
   reporting: "connected" | "not_connected" | "broken";
   /** "gocov[bot]" or the granting account; "" when not connected. */
   reporting_as: string;
+}
+
+/** A day of the workspace coverage chart. */
+export interface DashPoint {
+  /** YYYY-MM-DD */
+  date: string;
+  coverage: number;
+  /**
+   * The repositories counted from this day on: a jump in the line that is
+   * the workspace growing, not its tests changing. Never on the first point.
+   */
+  joined: string[];
 }
 
 export interface AttentionItem {

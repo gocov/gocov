@@ -15,5 +15,6 @@ export { TokenCard } from "./TokenCard";
 export { TrendChart } from "./TrendChart";
 export { UploadsTable } from "./UploadsTable";
 export { VerdictCard } from "./VerdictCard";
+export { WorkspaceChart } from "./WorkspaceChart";
 export { WorkspacePicker, type WorkspacePickerProps } from "./WorkspacePicker";
 export { WorkspaceSwitcher } from "./WorkspaceSwitcher";

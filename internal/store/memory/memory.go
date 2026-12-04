@@ -1044,16 +1044,26 @@ func (s *Store) DefaultBranchReports(ctx context.Context, repoIDs []int64, limit
 	return out, nil
 }
 
-func (s *Store) DefaultBranchReportsAt(ctx context.Context, repoIDs []int64, at time.Time) (map[int64]*store.CommitReport, error) {
+func (s *Store) DefaultBranchStandings(ctx context.Context, repoIDs []int64, at []time.Time) (map[int64][]*store.CommitReport, error) {
+	out := map[int64][]*store.CommitReport{}
+	if len(at) == 0 {
+		return out, nil
+	}
 	history, err := s.DefaultBranchReports(ctx, repoIDs, 0)
 	if err != nil {
 		return nil, err
 	}
-	out := map[int64]*store.CommitReport{}
 	for id, reports := range history {
-		// Newest first, as postgres walks them.
-		if i := slices.IndexFunc(reports, func(cr *store.CommitReport) bool { return !cr.CreatedAt.After(at) }); i >= 0 {
-			out[id] = reports[i]
+		standings := make([]*store.CommitReport, len(at))
+		for i, moment := range at {
+			// Newest first, as postgres walks them: the first one seen by
+			// the moment is the standing at it.
+			if j := slices.IndexFunc(reports, func(cr *store.CommitReport) bool { return !cr.CreatedAt.After(moment) }); j >= 0 {
+				standings[i] = reports[j]
+			}
+		}
+		if standings[len(at)-1] != nil {
+			out[id] = standings
 		}
 	}
 	return out, nil

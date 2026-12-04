@@ -1,8 +1,10 @@
-// The coverage chart's geometry, ported from newTrendView in
+// The coverage charts' geometry, ported from newTrendView in
 // internal/server/trend.go so the SPA plots the same shape the server-
-// rendered page did. Pure: the component only places these coordinates.
+// rendered page did. Pure: the components only place these coordinates.
+// Both charts plot the same thing, a coverage figure over time: a repo's per
+// upload, a workspace's per day; each says what a point reads as.
 
-import type { TrendPoint } from "./api/types";
+import type { DashPoint, TrendPoint } from "./api/types";
 import { pct, round1, shortSha, sig4 } from "./format";
 
 /** How far left of the last point the current-value label can reach, in viewBox units. */
@@ -14,14 +16,19 @@ const PAD_R = 14;
 const PAD_T = 12;
 const PAD_B = 24;
 
-/** One upload's marker: where it sits, where it links, and what it reads as. */
-export interface TrendMark {
+/** A point as a chart plots it: its figure, its day, and what it reads as. */
+export interface PlotPoint {
+  coverage: number;
+  /** YYYY-MM-DD */
+  date: string;
+  label: string;
+}
+
+/** A point placed on the canvas, carrying the point it plots. */
+export interface TrendMark<P extends PlotPoint = PlotPoint> {
   x: number;
   y: number;
-  uploadId: number;
-  gateFailed: boolean;
-  /** "2026-08-05 · 82.3% · abc123def456" */
-  label: string;
+  point: P;
 }
 
 /** A labelled horizontal line: the series min and max, or the gate minimum. */
@@ -30,7 +37,7 @@ export interface TrendLine {
   label: string;
 }
 
-export interface TrendGeometry {
+export interface TrendGeometry<P extends PlotPoint = PlotPoint> {
   w: number;
   h: number;
   /** The plot's left and right edge: lines and axis labels hang off these. */
@@ -38,7 +45,11 @@ export interface TrendGeometry {
   x1: number;
   /** The polyline through every point. */
   path: string;
-  marks: TrendMark[];
+  /** The polyline closed down to the plot's floor, to fill under it. */
+  area: string;
+  marks: TrendMark<P>[];
+  /** How far apart neighbouring points sit: the width each one owns. */
+  step: number;
   grid: TrendLine[];
   /** The gate minimum, drawn dashed; null when the repo has no minimum. */
   threshold: TrendLine | null;
@@ -50,17 +61,37 @@ export interface TrendGeometry {
 
 const day = (iso: string) => iso.slice(0, 10);
 
+/** Whether a series makes a chart: a single point is no line. */
+export const plottable = (points: readonly unknown[]) => points.length > 1;
+
+/** A branch's uploads, oldest first (the API already drops PR reports). */
+export const uploadPoints = (points: TrendPoint[]): (TrendPoint & PlotPoint)[] =>
+  points.map((p) => ({
+    ...p,
+    date: day(p.at),
+    label: `${day(p.at)} · ${pct(p.coverage)} · ${shortSha(p.sha)}`,
+  }));
+
+/** A workspace's days, oldest first, naming the repositories that joined on one. */
+export const dayPoints = (points: DashPoint[]): (DashPoint & PlotPoint)[] =>
+  points.map((p) => ({
+    ...p,
+    label:
+      `${p.date} · ${pct(p.coverage)}` +
+      (p.joined.length === 0 ? "" : ` · ${p.joined.join(", ")} started counting`),
+  }));
+
 /**
- * The chart for a branch, given its points oldest first (the API already
- * drops PR reports). Fewer than two points returns null — the page then omits
- * the section. A gate minimum widens the plotted range so its line always
- * lands on the canvas, while the grid labels keep reading the series min and
- * max, so the gate reads as a reference and not as a data point.
+ * The chart for a series of points, oldest first. Fewer than two points
+ * returns null — the page then omits the chart. A gate minimum widens the
+ * plotted range so its line always lands on the canvas, while the grid labels
+ * keep reading the series min and max, so the gate reads as a reference and
+ * not as a data point.
  */
-export function trendGeometry(points: TrendPoint[], minCoverage: number | null): TrendGeometry | null {
+export function trendGeometry<P extends PlotPoint>(points: P[], minCoverage: number | null): TrendGeometry<P> | null {
   const first = points[0];
   const last = points[points.length - 1];
-  if (points.length < 2 || first === undefined || last === undefined) return null;
+  if (!plottable(points) || first === undefined || last === undefined) return null;
 
   // Y auto-scales to the data's range with padding, not 0–100: a 72–78%
   // story must not flatline. Clamped, so the padding never invents an
@@ -79,22 +110,18 @@ export function trendGeometry(points: TrendPoint[], minCoverage: number | null):
 
   const plotW = W - PAD_L - PAD_R;
   const plotH = H - PAD_T - PAD_B;
-  const x = (i: number) => round1(PAD_L + (plotW * i) / (points.length - 1));
+  const step = plotW / (points.length - 1);
+  const x = (i: number) => round1(PAD_L + step * i);
   const y = (value: number) => round1(PAD_T + (plotH * (yHi - value)) / span);
 
-  const marks: TrendMark[] = points.map((p, i) => ({
-    x: x(i),
-    y: y(p.coverage),
-    uploadId: p.upload_id,
-    gateFailed: p.gate_failed,
-    label: `${day(p.at)} · ${pct(p.coverage)} · ${shortSha(p.sha)}`,
-  }));
+  const marks: TrendMark<P>[] = points.map((p, i) => ({ x: x(i), y: y(p.coverage), point: p }));
   const path = marks.map((m, i) => `${i === 0 ? "M" : " L"}${m.x} ${m.y}`).join("");
+  const floor = H - PAD_B;
 
   const grid: TrendLine[] = [{ y: y(hi), label: pct(hi) }];
   if (lo !== hi) grid.push({ y: y(lo), label: pct(lo) });
 
-  const lastMark = marks[marks.length - 1] as TrendMark;
+  const lastMark = marks[marks.length - 1] as TrendMark<P>;
   // The label is right-aligned at the last point, so it stretches back over
   // the points just before it: clear the highest of those, not only the last
   // one — a peak on the second-to-last upload used to sit under the text.
@@ -109,11 +136,13 @@ export function trendGeometry(points: TrendPoint[], minCoverage: number | null):
     x0: PAD_L,
     x1: W - PAD_R,
     path,
+    area: `${path} L${W - PAD_R} ${floor} L${PAD_L} ${floor} Z`,
     marks,
+    step: round1(step),
     grid,
     threshold: minCoverage === null ? null : { y: y(minCoverage), label: `gate ${sig4(minCoverage)}%` },
     current: { x: lastMark.x, y: labelY, label: pct(last.coverage) },
-    firstDate: day(first.at),
-    lastDate: day(last.at),
+    firstDate: first.date,
+    lastDate: last.date,
   };
 }

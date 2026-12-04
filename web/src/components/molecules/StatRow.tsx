@@ -14,12 +14,14 @@ export function StatTile({ label, value, hint }: { label: ReactNode; value: Reac
 
 /**
  * Two to four tiles as one bordered card, divided by hairlines rather than
- * split into separate boxes. Two-up on a narrow screen.
+ * split into separate boxes. Two-up on a narrow screen. `stacked` sets them
+ * one under another, sharing the height, for a column beside a larger card;
+ * on a narrow screen, where nothing is beside it, it is two-up as well.
  */
-export function StatRow({ children }: { children: ReactNode }) {
+export function StatRow({ children, stacked = false }: { children: ReactNode; stacked?: boolean }) {
   const cols = Math.max(1, Children.count(children));
   return (
-    <div className="StatRow" style={{ "--stat-cols": cols } as CSSProperties}>
+    <div className={`StatRow${stacked ? " StatRow--stacked" : ""}`} style={{ "--stat-cols": cols } as CSSProperties}>
       {children}
     </div>
   );

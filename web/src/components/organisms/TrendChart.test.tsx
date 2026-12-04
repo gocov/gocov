@@ -28,6 +28,14 @@ test("every point links to its upload and says what it is", () => {
   expect(screen.getAllByRole("link")).toHaveLength(3);
 });
 
+test("a failed upload stays marked, and the latest keeps its dot", () => {
+  const { container } = draw();
+  const columns = container.querySelectorAll(".ChartFrame__column");
+  expect(columns[0]).toHaveClass("ChartFrame__column--hover");
+  expect(columns[1]).toHaveClass("ChartFrame__column--bad");
+  expect(columns[2]).toHaveClass("ChartFrame__column--dot");
+});
+
 test("the first and last dates and the series range are labelled", () => {
   draw();
   expect(screen.getByText("2026-08-01")).toBeInTheDocument();

@@ -1,6 +1,7 @@
 export { BeforeAfter } from "./BeforeAfter";
 export { Breadcrumbs, type Crumb } from "./Breadcrumbs";
 export { Card } from "./Card";
+export { ChartFrame } from "./ChartFrame";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { CopyButton, type CopySource } from "./CopyButton";
 export { CopyField } from "./CopyField";

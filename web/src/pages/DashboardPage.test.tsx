@@ -84,6 +84,7 @@ const dashboard: Dashboard = {
     reporting: "connected",
     reporting_as: "gocov[bot]",
   },
+  trend: [],
   attention: [
     { kind: "failing", forge: "github", slug: "acme/api", name: "api", coverage: 41, min_coverage: 60, stale_days: null },
     { kind: "stale", forge: "github", slug: "acme/web", name: "web", coverage: 82.5, min_coverage: null, stale_days: 30 },
@@ -104,7 +105,8 @@ test("a populated workspace shows its rollup, its notices and its repositories",
 
   const heading = await screen.findByRole("heading", { level: 1 });
   expect(within(heading).getByRole("button", { name: /acme/ })).toBeInTheDocument();
-  expect(screen.getByText("4 repositories · 74.6% covered")).toBeInTheDocument();
+  // The figure is the tile's, not repeated beside the name.
+  expect(screen.getByText("4 repositories")).toBeInTheDocument();
 
   expect(screen.getByRole("link", { name: "Workspace settings" })).toHaveAttribute("href", "/workspace-settings/github/acme");
   expect(screen.getByRole("link", { name: "Add a repository" })).toHaveAttribute(
@@ -136,6 +138,31 @@ test("the coverage tile says how the figure moved, and what the comparison leave
   expect(await screen.findByText("−1.2%")).toBeInTheDocument();
   expect(screen.getByText("in 30 days · 2 new repos not counted", { exact: false })).toBeInTheDocument();
   expect(screen.queryByText("weighted by statements")).not.toBeInTheDocument();
+});
+
+test("a month of history puts the chart under the figure, and names the repositories that joined", async () => {
+  show({
+    ...dashboard,
+    trend: [
+      { date: "2026-11-14", coverage: 72, joined: [] },
+      { date: "2026-11-15", coverage: 70.5, joined: ["docs"] },
+      { date: "2026-11-16", coverage: 74.6, joined: [] },
+    ],
+  });
+
+  const chart = await screen.findByRole("img", { name: /^Workspace coverage by day from 2026-11-14 to 2026-11-16/ });
+  expect(chart).toBeInTheDocument();
+  expect(screen.getByText("The ring marks docs starting to count on 2026-11-15.")).toBeInTheDocument();
+  // The other figures stay, beside it.
+  expect(screen.getByText("of 2 with a gate · 1 stale")).toBeInTheDocument();
+  expect(screen.getByText("Connected")).toBeInTheDocument();
+});
+
+test("a single day is no chart: the figures stay in one row", async () => {
+  show({ ...dashboard, trend: [{ date: "2026-11-16", coverage: 74.6, joined: [] }] });
+
+  expect(await screen.findByText("weighted by statements")).toBeInTheDocument();
+  expect(screen.queryByRole("img", { name: /Workspace coverage by day/ })).not.toBeInTheDocument();
 });
 
 test("the table filters without another request", async () => {
