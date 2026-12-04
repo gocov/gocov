@@ -73,7 +73,10 @@ check_bump() {
     return
   }
   [ "$out" = "$pin $want" ] || fail "$repo ($what): printed '$out', want '$pin $want'"
-  head=$(sed -n 's/^## \([0-9][0-9.]*\) *$/\1/p' "$d/CHANGELOG.md" | head -1)
+  # The first heading is cut here, not by `| head -1`: under set -e and
+  # pipefail, head leaving early could kill sed, and the test with it.
+  head=$(sed -n 's/^## \([0-9][0-9.]*\) *$/\1/p' "$d/CHANGELOG.md")
+  head=${head%%$'\n'*}
   [ "$head" = "$want" ] || fail "$repo ($what): newest CHANGELOG.md heading is '$head', want '$want'"
   # Nothing is left waiting above the release, and no heading comes twice.
   [ "$(grep -m1 '^## ' "$d/CHANGELOG.md")" = "## $want" ] ||
@@ -82,7 +85,7 @@ check_bump() {
     fail "$repo ($what): CHANGELOG.md has a heading twice: $(grep '^## ' "$d/CHANGELOG.md" | sort | uniq -d | tr '\n' ' ')"
   # The entry, as the release notes will carry it: the pin, then what waited.
   notes "$d/CHANGELOG.md" "$want" >"$work/notes"
-  sed -n 1p "$work/notes" | grep -qF "gocov CLI v99.0.0 (was $pin)." ||
+  grep -qF "gocov CLI v99.0.0 (was $pin)." <<<"$(sed -n 1p "$work/notes")" ||
     fail "$repo ($what): the $want entry does not start with the line for v99.0.0"
   [ "$(sed 1d "$work/notes")" = "$expect" ] ||
     fail "$repo ($what): the $want entry does not carry the waiting lines as they were"

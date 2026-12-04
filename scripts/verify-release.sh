@@ -130,7 +130,7 @@ else
   want="$want checksums.txt"
   missing=""
   for a in $want; do
-    echo "$assets" | grep -qxF "$a" || missing="$missing $a"
+    grep -qxF "$a" <<<"$assets" || missing="$missing $a"
   done
   if [ -n "$missing" ]; then
     bad "release assets incomplete" "missing:$missing"
@@ -287,7 +287,7 @@ else
     jq -r '.values[]?.name' 2>/dev/null)
   if [ -z "$bb" ]; then
     skip "could not read Bitbucket tags for $PIPE_BITBUCKET" "the mirror check needs api.bitbucket.org to be reachable"
-  elif echo "$bb" | grep -qxF "$pipe_tag"; then
+  elif grep -qxF "$pipe_tag" <<<"$bb"; then
     ok "tag $pipe_tag is on Bitbucket as well as GitHub"
   else
     bad "tag $pipe_tag is on GitHub but not on Bitbucket" \
@@ -310,7 +310,7 @@ else
       -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json" \
       "https://registry-1.docker.io/v2/$PIPE_IMAGE/manifests/$ref" 2>/dev/null |
       jq -r '.manifests[]? | "\(.platform.os)/\(.platform.architecture)"' 2>/dev/null | sort -u | tr '\n' ' ')
-    if echo "$arches" | grep -q 'linux/amd64' && echo "$arches" | grep -q 'linux/arm64'; then
+    if grep -q 'linux/amd64' <<<"$arches" && grep -q 'linux/arm64' <<<"$arches"; then
       ok ":$ref is a multi-arch image (${arches% })"
     else
       bad ":$ref is not published for both architectures" "found: ${arches:-nothing}"
@@ -476,7 +476,7 @@ else
     -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json" \
     "https://ghcr.io/v2/$SERVER_IMAGE/manifests/$tag" 2>/dev/null |
     jq -r '.manifests[]? | select(.platform.architecture != "unknown") | "\(.platform.os)/\(.platform.architecture)"' 2>/dev/null | sort -u | tr '\n' ' ')
-  if echo "$arches" | grep -q 'linux/amd64' && echo "$arches" | grep -q 'linux/arm64'; then
+  if grep -q 'linux/amd64' <<<"$arches" && grep -q 'linux/arm64' <<<"$arches"; then
     ok ":$tag is a multi-arch image (${arches% })"
   else
     bad ":$tag is not published for both architectures" "found: ${arches:-nothing}" \
