@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -45,6 +46,7 @@ func Run(t *testing.T, newStore func(*testing.T) store.Store) {
 	t.Run("ListWorkspaceRepos", func(t *testing.T) { listWorkspaceRepos(t, newStore) })
 	t.Run("DefaultBranchReportsLatest", func(t *testing.T) { defaultBranchReportsLatest(t, newStore) })
 	t.Run("DefaultBranchReports", func(t *testing.T) { defaultBranchReports(t, newStore) })
+	t.Run("DefaultBranchReportsAt", func(t *testing.T) { defaultBranchReportsAt(t, newStore) })
 	t.Run("JudgedGateRoundTrip", func(t *testing.T) { judgedGateRoundTrip(t, newStore) })
 	t.Run("LatestPassedUploadAndRecentBranches", func(t *testing.T) { latestPassedUploadAndRecentBranches(t, newStore) })
 	t.Run("StoreContractEdges", func(t *testing.T) { storeContractEdges(t, newStore) })
@@ -1711,6 +1713,71 @@ func defaultBranchReports(t *testing.T, newStore func(*testing.T) store.Store) {
 	for _, cr := range all[a.ID] {
 		if cr.DiffCoverage != nil {
 			t.Errorf("%s carries diff coverage; it is not loaded", cr.CommitSHA)
+		}
+	}
+}
+
+// DefaultBranchReportsAt reads each repo's standing at a moment past: the
+// newest default-branch report first seen by then — never a later one, a PR
+// build or another branch's — and nothing for a repo that had none yet.
+// The moments are the reports' own created_at as UpsertCommitReport set
+// them, so the test holds whichever clock stamped them.
+func defaultBranchReportsAt(t *testing.T, newStore func(*testing.T) store.Store) {
+	st := newStore(t)
+	ctx := t.Context()
+	a := &store.Repo{Forge: "github", Slug: "acme/a", Token: "ta", DefaultBranch: "main"}
+	b := &store.Repo{Forge: "github", Slug: "acme/b", Token: "tb", DefaultBranch: "trunk"}
+	for _, r := range []*store.Repo{a, b} {
+		if err := st.CreateRepo(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]time.Time{}
+	for _, cr := range []*store.CommitReport{
+		{RepoID: a.ID, CommitSHA: "a1", Branch: "main", DiffCoverage: &diffcov.Result{CoveredLines: 1, TotalLines: 2}},
+		{RepoID: a.ID, CommitSHA: "a2", Branch: "main"},
+		{RepoID: b.ID, CommitSHA: "b1", Branch: "trunk"},
+		{RepoID: a.ID, CommitSHA: "a3", Branch: "main"},
+		// Newer than every report above, and never anyone's standing.
+		{RepoID: a.ID, CommitSHA: "ap", Branch: "main", PRID: "7"},
+		{RepoID: a.ID, CommitSHA: "af", Branch: "feat"},
+	} {
+		cr.PartCount = 1
+		if err := st.UpsertCommitReport(ctx, cr); err != nil {
+			t.Fatal(err)
+		}
+		seen[cr.CommitSHA] = cr.CreatedAt
+		// Apart by more than a timestamp's resolution, so "by then" is
+		// never a tie.
+		time.Sleep(2 * time.Millisecond)
+	}
+	standing := func(at time.Time) map[int64]string {
+		t.Helper()
+		got, err := st.DefaultBranchReportsAt(ctx, []int64{a.ID, b.ID, 999}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64]string{}
+		for id, cr := range got {
+			if cr.DiffCoverage != nil {
+				t.Errorf("%s carries diff coverage; it is not loaded", cr.CommitSHA)
+			}
+			out[id] = cr.CommitSHA
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name string
+		at   time.Time
+		want map[int64]string
+	}{
+		{"before any report", seen["a1"].Add(-time.Millisecond), map[int64]string{}},
+		{"at a1", seen["a1"], map[int64]string{a.ID: "a1"}},
+		{"at b1", seen["b1"], map[int64]string{a.ID: "a2", b.ID: "b1"}},
+		{"now", time.Now().Add(time.Hour), map[int64]string{a.ID: "a3", b.ID: "b1"}},
+	} {
+		if got := standing(tc.at); !maps.Equal(got, tc.want) {
+			t.Errorf("%s: standing = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

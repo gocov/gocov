@@ -23,6 +23,9 @@ import (
 
 const dashStaleAfter = 14 * 24 * time.Hour
 
+// dashDeltaDays is how far back the workspace coverage tile compares.
+const dashDeltaDays = 30
+
 // dashGroup is one switcher group while the dashboard is assembled: a
 // workspace (tracked or not) and the visible repos bucketed into it.
 type dashGroup struct {
@@ -76,9 +79,15 @@ type dashRepoDTO struct {
 // Gate and staleness counts are not among them: the app counts its rows
 // for the filter tabs anyway (repoCounts), and the stat tiles read the same.
 type dashStatsDTO struct {
-	Coverage    *float64 `json:"coverage"`
-	Reporting   string   `json:"reporting"` // connected / not_connected / broken
-	ReportingAs string   `json:"reporting_as"`
+	Coverage *float64 `json:"coverage"`
+	// CoverageDelta is how the workspace's coverage moved over DeltaDays,
+	// on the repos that had a report then (workspaceDelta); null when none
+	// did. DeltaNewer counts the repos it leaves out: reported now, not then.
+	CoverageDelta *float64 `json:"coverage_delta"`
+	DeltaDays     int      `json:"delta_days"`
+	DeltaNewer    int      `json:"delta_newer"`
+	Reporting     string   `json:"reporting"` // connected / not_connected / broken
+	ReportingAs   string   `json:"reporting_as"`
 }
 
 // attentionDTO is one needs-attention notice as data: which condition
@@ -338,8 +347,46 @@ func (s *Server) fillCurrent(r *http.Request, dto *dashboardDTO, cur *dashGroup)
 		return cmp.Compare(attnRank(a.Kind), attnRank(b.Kind))
 	})
 
-	dto.Stats = dashStatsDTO{Coverage: optPct(total > 0, profile.Percent(covered, total))}
+	dto.Stats = dashStatsDTO{Coverage: optPct(total > 0, profile.Percent(covered, total)), DeltaDays: dashDeltaDays}
+	if len(history) > 0 {
+		then, err := s.store.DefaultBranchReportsAt(r.Context(), ids, time.Now().AddDate(0, 0, -dashDeltaDays))
+		if err != nil {
+			// The delta is decoration on the figure; the figure stands without it.
+			s.log.Warn("loading workspace coverage baseline", "err", err)
+		} else {
+			dto.Stats.CoverageDelta, dto.Stats.DeltaNewer = workspaceDelta(then, history)
+		}
+	}
 	dto.Stats.Reporting, dto.Stats.ReportingAs = dashReporting(cur.ws)
+}
+
+// workspaceDelta is how the workspace's coverage figure moved since then,
+// like for like: on the repos that had a report then, their standing then
+// against their newest report now (history, newest first), weighted by
+// statements. A repo whose first report came later is left out and
+// counted (newer), so the delta measures tests that changed, not repos
+// that joined — a large, thinly tested repo arriving would otherwise read
+// as a drop nobody caused; so does a repo whose default branch moved since,
+// as it has no report then on the branch it reads now. nil when no repo had
+// a report then.
+//
+// It is the figure's own movement, not a build's comparison, so none of
+// core's baseline rules (baseline.go) apply: a gate-failing report counts
+// on either side, as it counts in the figure.
+func workspaceDelta(then map[int64]*store.CommitReport, history map[int64][]*store.CommitReport) (delta *float64, newer int) {
+	var thenCovered, thenTotal, nowCovered, nowTotal int64
+	for id, reports := range history {
+		old := then[id]
+		if old == nil {
+			newer++
+			continue
+		}
+		cur := reports[0]
+		thenCovered, thenTotal = thenCovered+old.CoveredStmts, thenTotal+old.TotalStmts
+		nowCovered, nowTotal = nowCovered+cur.CoveredStmts, nowTotal+cur.TotalStmts
+	}
+	return optPct(thenTotal > 0 && nowTotal > 0,
+		profile.Percent(nowCovered, nowTotal)-profile.Percent(thenCovered, thenTotal)), newer
 }
 
 // attention returns the needs-attention entries a repo warrants: a failing

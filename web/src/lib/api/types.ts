@@ -110,6 +110,14 @@ export interface DashRepo {
 
 export interface DashStats {
   coverage: number | null;
+  /**
+   * How coverage moved over `delta_days`, compared on the repositories that
+   * had a report then; null when none did. `delta_newer` counts the ones it
+   * leaves out: reported now, not then.
+   */
+  coverage_delta: number | null;
+  delta_days: number;
+  delta_newer: number;
   reporting: "connected" | "not_connected" | "broken";
   /** "gocov[bot]" or the granting account; "" when not connected. */
   reporting_as: string;

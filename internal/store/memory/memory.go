@@ -1044,6 +1044,21 @@ func (s *Store) DefaultBranchReports(ctx context.Context, repoIDs []int64, limit
 	return out, nil
 }
 
+func (s *Store) DefaultBranchReportsAt(ctx context.Context, repoIDs []int64, at time.Time) (map[int64]*store.CommitReport, error) {
+	history, err := s.DefaultBranchReports(ctx, repoIDs, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]*store.CommitReport{}
+	for id, reports := range history {
+		// Newest first, as postgres walks them.
+		if i := slices.IndexFunc(reports, func(cr *store.CommitReport) bool { return !cr.CreatedAt.After(at) }); i >= 0 {
+			out[id] = reports[i]
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) ClaimTokenlessUpload(_ context.Context, repoID, runID, runAttempt int64, part string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

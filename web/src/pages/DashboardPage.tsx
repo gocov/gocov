@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { Chip, CoverageFigure, LinkButton, Mono, Notice, type Tone } from "@/components/atoms";
+import { Chip, CoverageFigure, Delta, LinkButton, Mono, Notice, type Tone } from "@/components/atoms";
 import { Card, EmptyState, PageHeader, QueryBoundary, SectionHeader, StatRow, StatTile } from "@/components/molecules";
 import { AttentionList } from "@/components/organisms/AttentionList";
 import { ReposTable } from "@/components/organisms/ReposTable";
@@ -14,7 +14,7 @@ import { useUrlNotice } from "@/lib/notice";
 import { readStored, writeStored } from "@/lib/storage";
 import { usePageTitle } from "@/lib/title";
 import { routes } from "@/lib/urls";
-import { attentionRows, repoCounts } from "@/lib/dashboard";
+import { attentionRows, coverageHint, repoCounts } from "@/lib/dashboard";
 
 /** The codes the connect redirects carry, said the way this page can act on them. */
 const connectNotices = {
@@ -139,6 +139,7 @@ function Workspace({ data, current }: { data: Dashboard; current: WorkspaceGroup
   // The tiles count the rows the filter tabs count: every gate is pass, fail or none.
   const counts = repoCounts(repos);
   const gated = counts.all - counts.nogate;
+  const coverage = coverageHint(stats);
 
   return (
     <div className="stack stack-3">
@@ -171,7 +172,15 @@ function Workspace({ data, current }: { data: Dashboard; current: WorkspaceGroup
         <StatTile
           label="Workspace coverage"
           value={<CoverageFigure value={stats.coverage} size="md" />}
-          hint={stats.coverage === null ? "no uploads yet" : "weighted by statements"}
+          hint={
+            coverage.delta === null ? (
+              coverage.text
+            ) : (
+              <>
+                <Delta value={coverage.delta} /> {coverage.text}
+              </>
+            )
+          }
         />
         <StatTile
           label="Gates passing"

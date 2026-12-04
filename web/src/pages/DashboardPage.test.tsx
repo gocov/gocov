@@ -78,6 +78,9 @@ const dashboard: Dashboard = {
   ],
   stats: {
     coverage: 74.6,
+    coverage_delta: null,
+    delta_days: 30,
+    delta_newer: 0,
     reporting: "connected",
     reporting_as: "gocov[bot]",
   },
@@ -125,6 +128,14 @@ test("a populated workspace shows its rollup, its notices and its repositories",
   expect(screen.getAllByRole("row")).toHaveLength(5); // header + 4
   // Nothing under the table repeats what "Add a repository" already offers.
   expect(screen.queryByRole("link", { name: "Setup instructions" })).not.toBeInTheDocument();
+});
+
+test("the coverage tile says how the figure moved, and what the comparison leaves out", async () => {
+  show({ ...dashboard, stats: { ...dashboard.stats, coverage_delta: -1.24, delta_newer: 2 } });
+
+  expect(await screen.findByText("−1.2%")).toBeInTheDocument();
+  expect(screen.getByText("in 30 days · 2 new repos not counted", { exact: false })).toBeInTheDocument();
+  expect(screen.queryByText("weighted by statements")).not.toBeInTheDocument();
 });
 
 test("the table filters without another request", async () => {

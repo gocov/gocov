@@ -574,6 +574,12 @@ type Store interface {
 	// absent). It feeds the dashboard's rows, which read neither diff
 	// coverage nor any other branch, so DiffCoverage is left unloaded.
 	DefaultBranchReports(ctx context.Context, repoIDs []int64, limit int) (map[int64][]*CommitReport, error)
+	// DefaultBranchReportsAt is each repo's standing at a moment past: its
+	// newest report on its own default branch first seen at or before at
+	// (created_at), by the same rule as DefaultBranchReports, keyed by repo
+	// id; repos with none by then are absent. A report carries the totals
+	// it has now, re-uploads included. DiffCoverage is left unloaded.
+	DefaultBranchReportsAt(ctx context.Context, repoIDs []int64, at time.Time) (map[int64]*CommitReport, error)
 	// ClaimPush asks to push the forge surfaces of a commit's merged report
 	// at version (the triggering upload's id). One push per commit runs at
 	// a time, so a slow older push can never land after a newer one, and

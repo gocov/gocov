@@ -3,8 +3,8 @@
 // filter and sort semantics, are the ones the Go dashboard this replaced had
 // (collectAttention in internal/server/dashboard.go, and its inline script).
 
-import type { AttentionItem, DashRepo } from "./api/types";
-import { pct, plural, sig4 } from "./format";
+import type { AttentionItem, DashRepo, DashStats } from "./api/types";
+import { pct, plural, sig4, trend } from "./format";
 import { routes } from "./urls";
 
 export type AttentionTone = "bad" | "warn";
@@ -131,6 +131,22 @@ export function attentionCopy(item: AttentionItem): AttentionCopy {
         to: routes.repo(item.forge, item.slug),
       };
   }
+}
+
+/**
+ * The line under the workspace coverage figure. With a delta it says how the
+ * figure moved: the change (drawn by the Delta atom, so `delta` is null when
+ * there is no arrow to draw), over how long, and how many repositories the
+ * comparison leaves out — those with no report back then, which have
+ * nothing to compare. Without a delta it says how the figure is made.
+ */
+export function coverageHint(stats: DashStats): { delta: number | null; text: string } {
+  if (stats.coverage === null) return { delta: null, text: "no uploads yet" };
+  if (stats.coverage_delta === null) return { delta: null, text: "weighted by statements" };
+  const aside = stats.delta_newer > 0 ? ` · ${plural(stats.delta_newer, "new repo")} not counted` : "";
+  const span = `in ${plural(stats.delta_days, "day")}`;
+  if (trend(stats.coverage_delta) === "flat") return { delta: null, text: `no change ${span}${aside}` };
+  return { delta: stats.coverage_delta, text: span + aside };
 }
 
 export type RepoFilter = "all" | "failing" | "stale" | "nogate";

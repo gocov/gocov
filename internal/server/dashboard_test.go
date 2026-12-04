@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gocov/gocov/internal/profile"
 	"github.com/gocov/gocov/internal/store"
 )
 
@@ -71,6 +73,79 @@ func TestAPIDashboardNeedsAttention(t *testing.T) {
 	// Statement-weighted across the three repos that reported: (40+80+70)/300.
 	if got.Stats.Coverage == nil || math.Abs(*got.Stats.Coverage-63.333) > 0.01 {
 		t.Errorf("workspace coverage = %v, want the statement-weighted 63.3%%", got.Stats.Coverage)
+	}
+}
+
+// workspaceDelta compares like for like: the repos that had a report then,
+// then and now. A large, thinly tested repo that joined since would drag
+// the figure down, but not the delta — it is counted aside.
+func TestWorkspaceDelta(t *testing.T) {
+	report := func(covered, total int64) *store.CommitReport {
+		return &store.CommitReport{CoveredStmts: covered, TotalStmts: total}
+	}
+	history := map[int64][]*store.CommitReport{
+		1: {report(60, 100), report(50, 100)}, // api, newest first
+		2: {report(80, 200)},                  // billing, unchanged
+		3: {report(10, 1000)},                 // legacy, joined since
+	}
+	for _, tc := range []struct {
+		name      string
+		then      map[int64]*store.CommitReport
+		want      *float64
+		wantNewer int
+	}{
+		{"no repo reported then", map[int64]*store.CommitReport{}, nil, 3},
+		// Then (50+80)/300 = 43.33%, now on the same repos (60+80)/300 = 46.67%.
+		{"like for like", map[int64]*store.CommitReport{1: report(50, 100), 2: report(80, 200)}, new(10.0 / 3), 1},
+		{"no statements then", map[int64]*store.CommitReport{2: report(0, 0)}, nil, 2},
+	} {
+		got, newer := workspaceDelta(tc.then, history)
+		if (got == nil) != (tc.want == nil) || got != nil && math.Abs(*got-*tc.want) > 1e-9 || newer != tc.wantNewer {
+			t.Errorf("%s: delta, newer = %v, %d; want %v, %d", tc.name, got, newer, tc.want, tc.wantNewer)
+		}
+	}
+}
+
+// The dashboard compares each repo's newest report with the one it had 30
+// days ago, and the figure itself keeps counting every repo.
+func TestAPIDashboardCoverageDelta(t *testing.T) {
+	f := newFixture(t, nil) // acme/widgets exists but has no reports
+	ids := map[string]int64{}
+	for _, slug := range []string{"acme/api", "acme/billing", "acme/legacy"} {
+		repo := &store.Repo{Forge: "bitbucket", Slug: slug, Token: slug, DefaultBranch: "main"}
+		if err := f.store.CreateRepo(t.Context(), repo); err != nil {
+			t.Fatal(err)
+		}
+		ids[slug] = repo.ID
+	}
+	const day = 24 * time.Hour
+	// Oldest first, as uploads arrive: ids rise with time.
+	for i, r := range []struct {
+		slug           string
+		covered, total int64
+		age            time.Duration
+	}{
+		{"acme/api", 50, 100, 40 * day},
+		{"acme/billing", 80, 200, 35 * day},
+		{"acme/legacy", 10, 1000, 5 * day},
+		{"acme/api", 60, 100, 2 * day},
+	} {
+		if err := f.store.UpsertCommitReport(t.Context(), &store.CommitReport{
+			RepoID: ids[r.slug], CommitSHA: fmt.Sprintf("c%d", i), Branch: "main",
+			TotalPct: profile.Percent(r.covered, r.total), CoveredStmts: r.covered, TotalStmts: r.total,
+			CreatedAt: time.Now().Add(-r.age),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := decodeJSON[dashboardDTO](t, get(f, "/api/ui/dashboard")).Stats
+	if got.CoverageDelta == nil || math.Abs(*got.CoverageDelta-3.333) > 0.01 || got.DeltaNewer != 1 || got.DeltaDays != 30 {
+		t.Errorf("stats = %+v, want +3.33 on api and billing over 30 days, legacy counted aside", got)
+	}
+	// 150/1300 across all three.
+	if got.Coverage == nil || math.Abs(*got.Coverage-11.538) > 0.01 {
+		t.Errorf("coverage = %v, want 11.54%% across all three", got.Coverage)
 	}
 }
 

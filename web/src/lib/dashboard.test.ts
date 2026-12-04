@@ -1,5 +1,13 @@
-import type { AttentionItem, DashRepo } from "./api/types";
-import { attentionCopy, attentionRows, compareRepos, repoCounts, repoMatches, visibleRepos } from "./dashboard";
+import type { AttentionItem, DashRepo, DashStats } from "./api/types";
+import {
+  attentionCopy,
+  attentionRows,
+  compareRepos,
+  coverageHint,
+  repoCounts,
+  repoMatches,
+  visibleRepos,
+} from "./dashboard";
 
 const item = (over: Partial<AttentionItem> = {}): AttentionItem => ({
   kind: "failing",
@@ -153,4 +161,35 @@ test("search, filter and sort compose", () => {
   expect(names(visibleRepos(repos, { filter: "nogate", search: "web", sort: "cov" }))).toEqual([]);
   // The input is never reordered in place.
   expect(names(repos)).toEqual(["api", "api-docs", "web"]);
+});
+
+const stats = (over: Partial<DashStats> = {}): DashStats => ({
+  coverage: 74.6,
+  coverage_delta: 1.2,
+  delta_days: 30,
+  delta_newer: 0,
+  reporting: "connected",
+  reporting_as: "gocov[bot]",
+  ...over,
+});
+
+test("the coverage tile says how the figure moved and over how long", () => {
+  expect(coverageHint(stats())).toEqual({ delta: 1.2, text: "in 30 days" });
+});
+
+test("repositories with no report back then are named as left out", () => {
+  expect(coverageHint(stats({ delta_newer: 1 }))).toEqual({ delta: 1.2, text: "in 30 days · 1 new repo not counted" });
+  expect(coverageHint(stats({ delta_newer: 3 })).text).toBe("in 30 days · 3 new repos not counted");
+});
+
+test("a change that rounds to nothing is said in words, not as a dash", () => {
+  expect(coverageHint(stats({ coverage_delta: 0.02 }))).toEqual({ delta: null, text: "no change in 30 days" });
+});
+
+test("without a comparison the tile says how the figure is made", () => {
+  expect(coverageHint(stats({ coverage_delta: null, delta_newer: 4 }))).toEqual({
+    delta: null,
+    text: "weighted by statements",
+  });
+  expect(coverageHint(stats({ coverage: null, coverage_delta: null }))).toEqual({ delta: null, text: "no uploads yet" });
 });
