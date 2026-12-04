@@ -133,8 +133,8 @@ jobs:
       - run:
           name: Upload coverage
           command: |
-            curl -fsSLO https://github.com/gocov/gocov/releases/download/v0.43.0/gocov-linux-amd64
-            curl -fsSL https://github.com/gocov/gocov/releases/download/v0.43.0/checksums.txt \
+            curl -fsSLO https://github.com/gocov/gocov/releases/download/v0.44.0/gocov-linux-amd64
+            curl -fsSL https://github.com/gocov/gocov/releases/download/v0.44.0/checksums.txt \
               | grep ' gocov-linux-amd64$' | sha256sum -c -
             chmod +x gocov-linux-amd64
             ./gocov-linux-amd64 upload coverage.out
