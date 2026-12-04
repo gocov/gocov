@@ -84,6 +84,24 @@ Coverage formats sit behind `profile.Parser`, forges behind
 `forge.Forge`, and raw profile storage behind `blobstore.Store`; the database schema stores a format-agnostic normalized
 model. GitHub and GitLab were each added this way — new formats or S3 storage slot in without rewrites.
 
+## The CLA check
+
+Outside contributions need the Contributor License Agreement in `CLA.md` signed once; `scripts/cla.sh`, run by the
+`cla` workflow, describes how the check works. It needs three things set up once, outside the code:
+
+1. The `cla-signatures` branch, holding only an empty `signatures.jsonl`. The check fails until it exists:
+
+    ```sh
+    git clone --no-checkout https://github.com/gocov/gocov /tmp/gocov-cla && cd /tmp/gocov-cla
+    git switch --orphan cla-signatures
+    touch signatures.jsonl && git add signatures.jsonl && git commit -m "Start the CLA signature record"
+    git push origin cla-signatures
+    ```
+
+2. A ruleset on `cla-signatures` that blocks deletion and force pushes. It is the only record of who signed.
+3. `cla` among the required status checks of `main`'s ruleset, so a pull request without every signature cannot be
+   merged.
+
 ## Releasing
 
 A gocov release lands in five repositories. The CLI is tagged here, which builds the binaries and publishes the

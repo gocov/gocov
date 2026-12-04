@@ -1,9 +1,11 @@
 # Self-hosting in production
 
-To evaluate gocov on your own machine, `docker compose up` in the repo brings Postgres and the server up on
-http://localhost:8080, migrations apply themselves, and from there [Getting started](getting-started.md) is the same
-as on the hosted service — a fresh instance just needs [sign-in enabled](sign-in.md) first, so onboarding has a forge
-identity to derive your workspaces from.
+To evaluate gocov on your own machine, `docker compose up` in the repo builds the server from source and brings it up
+with Postgres on http://localhost:8080, migrations apply themselves, and from there
+[Getting started](getting-started.md) is the same as on the hosted service — a fresh instance just needs
+[sign-in enabled](sign-in.md) first, so onboarding has a forge identity to derive your workspaces from. The one
+difference is where uploads come from: a hosted CI runner cannot reach your localhost, so until the instance has a
+public URL, upload from your own machine with the [CLI](cli.md).
 
 This page is the difference between that and an instance other people upload to: TLS in front, a database you did not
 start with the app, a key you can lose, and upgrades that have to be boring. The process itself stays small — almost
@@ -29,8 +31,8 @@ services:
 <!-- x-release-please-end -->
 
 The root `docker-compose.yml` builds from the repo instead, because the evaluation case is often "the code I just
-changed". If you would rather run the binary under systemd, every release ships `gocov-server` for linux, darwin and
-windows on amd64 and arm64, with `checksums.txt` alongside.
+changed". If you would rather run the binary under systemd, every release ships `gocov-server` for Linux and macOS on
+amd64 and arm64 and for Windows on amd64, with `checksums.txt` alongside.
 
 Both the image and the binaries carry a signed build provenance attestation, so you can check what you are about to
 run was built by this repository's release workflow from the tagged commit:
