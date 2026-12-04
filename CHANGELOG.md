@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/gocov/gocov/compare/v0.43.0...v0.44.0) (2026-12-04)
+
+
+### Features
+
+* chart workspace coverage over the last 30 days ([#324](https://github.com/gocov/gocov/issues/324)) ([bf5d972](https://github.com/gocov/gocov/commit/bf5d9725b1bc7a146845ba8614eb8b43623dd909))
+
 ## [0.43.0](https://github.com/gocov/gocov/compare/v0.42.0...v0.43.0) (2026-12-04)
 
 
