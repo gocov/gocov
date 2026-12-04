@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://github.com/gocov/gocov/compare/v0.42.0...v0.43.0) (2026-12-04)
+
+
+### Features
+
+* show how workspace coverage moved over 30 days ([#320](https://github.com/gocov/gocov/issues/320)) ([e176d6f](https://github.com/gocov/gocov/commit/e176d6fc824fb8e9764aa7c5f41f994007ce030d))
+
 ## [0.42.0](https://github.com/gocov/gocov/compare/v0.41.0...v0.42.0) (2026-12-01)
 
 
