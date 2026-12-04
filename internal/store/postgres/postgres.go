@@ -1360,8 +1360,27 @@ func (s *Store) ListBranchCommitReports(ctx context.Context, repoID int64, branc
 }
 
 func (s *Store) DefaultBranchReports(ctx context.Context, repoIDs []int64, limit int) (map[int64][]*store.CommitReport, error) {
-	// One lateral index walk per repo, in one round trip. diff_coverage is
-	// the one heavy column and nothing here reads it.
+	return s.defaultBranchReports(ctx, repoIDs, limit, nil)
+}
+
+func (s *Store) DefaultBranchReportsAt(ctx context.Context, repoIDs []int64, at time.Time) (map[int64]*store.CommitReport, error) {
+	history, err := s.defaultBranchReports(ctx, repoIDs, 1, &at)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]*store.CommitReport, len(history))
+	for id, reports := range history {
+		out[id] = reports[0]
+	}
+	return out, nil
+}
+
+// defaultBranchReports is both reads: one lateral index walk per repo, in
+// one round trip, newest first — from the first report seen by at, when at
+// is set (ids rise with created_at, so the walk passes over the ones a repo
+// received since). diff_coverage is the one heavy column and nothing here
+// reads it.
+func (s *Store) defaultBranchReports(ctx context.Context, repoIDs []int64, limit int, at *time.Time) (map[int64][]*store.CommitReport, error) {
 	var cols []string
 	for c := range strings.SplitSeq(commitReportCols, ",") {
 		c = strings.TrimSpace(c)
@@ -1375,10 +1394,11 @@ func (s *Store) DefaultBranchReports(ctx context.Context, repoIDs []int64, limit
 		SELECT `+strings.Join(cols, ", ")+` FROM repos r CROSS JOIN LATERAL (
 			SELECT * FROM commit_reports
 			WHERE repo_id = r.id AND branch = r.default_branch AND pr_id = ''
+				AND ($3::timestamptz IS NULL OR created_at <= $3)
 			ORDER BY id DESC LIMIT $2
 		) cr
 		WHERE r.id = ANY($1)
-		ORDER BY cr.repo_id, cr.id DESC`, repoIDs, limitArg(limit))
+		ORDER BY cr.repo_id, cr.id DESC`, repoIDs, limitArg(limit), at)
 	if err != nil {
 		return nil, err
 	}
