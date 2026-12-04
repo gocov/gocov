@@ -1,0 +1,23 @@
+name: Feature request
+description: Something gocov could do that it does not do yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: >-
+        The problem in terms of your repositories, pull requests and CI, rather than the feature you have in mind:
+        knowing the problem leaves room for a better fix.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you picture gocov solving it, if you have an idea.
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: The workaround you use now, or what another tool does for it.

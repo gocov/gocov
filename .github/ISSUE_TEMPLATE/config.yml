@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://docs.gocov.dev
+    about: Setup, CI recipes, the coverage gate and self-hosting.
+  - name: Service status
+    url: https://status.gocov.dev
+    about: Whether app.gocov.dev has a problem right now.

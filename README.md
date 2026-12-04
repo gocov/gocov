@@ -128,7 +128,7 @@ repository:
 Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) covers building, pull requests and the
 [Contributor License Agreement](CLA.md) you sign once. Questions, bugs and feature requests go to
 [GitHub issues](https://github.com/gocov/gocov/issues); security issues go privately, as [SECURITY.md](SECURITY.md)
-describes.
+describes. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

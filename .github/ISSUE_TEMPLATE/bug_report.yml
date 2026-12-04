@@ -1,0 +1,55 @@
+name: Bug report
+description: Something in gocov does not work the way the docs say it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thanks for reporting it. A security vulnerability never goes in a public issue: report it privately, as
+        [SECURITY.md](https://github.com/gocov/gocov/blob/main/SECURITY.md) describes.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - Hosted (app.gocov.dev)
+        - My own instance
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: >-
+        On your own instance, what `gocov-server version` prints. For an upload from CI, the gocov CLI version the
+        job log shows (or `gocov version` prints), not the action, pipe, component or orb tag.
+      placeholder: vX.Y.Z
+  - type: dropdown
+    id: forge
+    attributes:
+      label: Forge
+      options:
+        - GitHub
+        - GitLab
+        - Bitbucket Cloud
+        - Not forge-related
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: >-
+        What you did, what you uploaded (the coverage format and the tool that wrote it) and what gocov did. Paste
+        errors as text, and leave out tokens and anything private.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: The public repository, pull request or CI run where it shows, if there is one.
