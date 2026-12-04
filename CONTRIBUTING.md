@@ -5,9 +5,7 @@ welcome. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 
-- **Bugs and feature requests** go to [GitHub issues](https://github.com/gocov/gocov/issues). The bug report form asks
-  for what a fix needs: which version you ran (hosted, or `gocov-server version` on your own instance), what you
-  uploaded and what you expected.
+- **Bugs and feature requests** go to [GitHub issues](https://github.com/gocov/gocov/issues), through the forms there.
 - **Security issues** never go to a public issue: report them privately, as [SECURITY.md](SECURITY.md) describes.
 - **For anything larger than a small fix**, open an issue first and describe what you plan. Agreeing on the approach
   before you write the code saves both of us a rewrite.
@@ -36,7 +34,7 @@ request; it is also the docs.gocov.dev site.
   `main` and the release notes are built from it; the `pr-title` check refuses any other title.
   [Development § Commit subjects](docs/development.md#commit-subjects) lists the types and what each one means.
 - Keep one change per pull request, with tests for the behaviour it changes.
-- CI must pass, and the maintainer reviews every pull request before it is merged.
+- CI must pass.
 
 ## Who decides
 

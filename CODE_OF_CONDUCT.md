@@ -1,9 +1,9 @@
 # Code of conduct
 
-gocov follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/):
-be welcoming and respectful, argue about the work rather than the person, and leave out harassment, personal
-attacks and insults of any kind. This page adds what the Covenant leaves to each project: where it applies, how to
-report, and who acts on a report.
+gocov follows the
+[Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/): be welcoming
+and respectful, argue about the work rather than the person, and leave out harassment, personal attacks and insults
+of any kind.
 
 ## Where it applies
 

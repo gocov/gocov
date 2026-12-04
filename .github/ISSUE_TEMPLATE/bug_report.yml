@@ -21,8 +21,8 @@ body:
     attributes:
       label: Version
       description: >-
-        On your own instance, what `gocov-server version` prints. For the CLI or a CI integration (action, pipe,
-        component, orb), the version you pinned.
+        On your own instance, what `gocov-server version` prints. For an upload from CI, the gocov CLI version the
+        job log shows (or `gocov version` prints), not the action, pipe, component or orb tag.
       placeholder: vX.Y.Z
   - type: dropdown
     id: forge
