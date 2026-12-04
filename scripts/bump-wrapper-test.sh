@@ -73,7 +73,10 @@ check_bump() {
     return
   }
   [ "$out" = "$pin $want" ] || fail "$repo ($what): printed '$out', want '$pin $want'"
-  head=$(sed -n 's/^## \([0-9][0-9.]*\) *$/\1/p' "$d/CHANGELOG.md" | head -1)
+  # The first heading is cut here, not by `| head -1`: under set -e and
+  # pipefail, head leaving early could kill sed, and the test with it.
+  head=$(sed -n 's/^## \([0-9][0-9.]*\) *$/\1/p' "$d/CHANGELOG.md")
+  head=${head%%$'\n'*}
   [ "$head" = "$want" ] || fail "$repo ($what): newest CHANGELOG.md heading is '$head', want '$want'"
   # Nothing is left waiting above the release, and no heading comes twice.
   [ "$(grep -m1 '^## ' "$d/CHANGELOG.md")" = "## $want" ] ||
