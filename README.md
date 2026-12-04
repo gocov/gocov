@@ -1,12 +1,25 @@
 # gocov
 
 [![coverage](https://app.gocov.dev/badge/github/gocov/gocov.svg)](https://app.gocov.dev/repos/github/gocov/gocov?ref=badge)
+[![release](https://img.shields.io/github/v/release/gocov/gocov)](https://github.com/gocov/gocov/releases/latest)
+[![license](https://img.shields.io/github/license/gocov/gocov)](LICENSE)
 
 Diff coverage, pull request comments and merge gates for GitHub, GitLab and Bitbucket Cloud — an open-source
-Coveralls/Codecov alternative. Use the hosted service at [gocov.dev](https://gocov.dev) (public repos free forever,
-badge included), or self-host the same product: one Go binary plus Postgres.
+alternative to Codecov and Coveralls. Use the hosted service, or run the same product yourself: one Go binary plus
+Postgres.
+
+- **Hosted** at [app.gocov.dev](https://app.gocov.dev): nothing to run. Free during early access, and public
+  repositories are free; paid plans for private repositories will be announced before any billing starts. Live status
+  at [status.gocov.dev](https://status.gocov.dev).
+- **Self-hosted** on your own server: free under AGPL-3.0, no telemetry — see [Self-hosting](#self-hosting).
+
+[Documentation](https://docs.gocov.dev) · [Website](https://gocov.dev) · [Changelog](CHANGELOG.md) ·
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ![The gocov dashboard: workspace coverage, how many gates are passing, and one row per repository with its coverage, delta, 30-day trend and gate](docs/assets/dashboard.png)
+
+This repository tracks its own coverage with gocov: see [its report](https://app.gocov.dev/repos/github/gocov/gocov)
+and [the comment gocov left on a recent pull request](https://github.com/gocov/gocov/pull/320#issuecomment-7405664032).
 
 ## Coverage on your pull requests in three steps
 
@@ -55,20 +68,41 @@ pull request, a gate that can block the merge, and a badge that is one line of m
 
 ## Self-hosting
 
-The same product on your infrastructure, AGPL-3.0, no telemetry and no call home:
+The same product on your own server: the image the hosted service runs, under AGPL-3.0, with no telemetry, no
+license key and nothing that calls home. It talks to the same forges — github.com, gitlab.com and Bitbucket Cloud;
+GitHub Enterprise Server, Bitbucket Data Center and self-managed GitLab are not supported as forges.
+
+### Production
+
+Every release publishes the server image `ghcr.io/gocov/gocov-server` for amd64 and arm64, tagged with its exact
+version (`vX.Y.Z`), plus `gocov-server` binaries on [GitHub Releases](https://github.com/gocov/gocov/releases).
+[`deploy/`](deploy/README.md) runs the pinned image behind Caddy, which obtains and renews the TLS certificate itself,
+with your own Postgres or a bundled one:
 
 ```sh
+git clone https://github.com/gocov/gocov && cd gocov/deploy
+cp .env.example .env   # fill it in: deploy/README.md says what goes where
+docker compose -f docker-compose.prod.yml up -d
+```
+
+[`deploy/README.md`](deploy/README.md) walks through the `.env`, DNS and ports, and the Postgres choice. Then
+[enable sign-in](docs/sign-in.md) and set up your forge's [app and credentials](docs/forge-connections.md); the first
+screen after you sign in registers your workspace, and CI uploads with `GOCOV_SERVER` set to your instance's URL. The
+operator's guide — TLS, backups, the secret key, upgrades — is [Self-hosting](docs/self-hosting.md).
+
+### Try it on your machine
+
+The root `docker-compose.yml` is for a local look, not for production: it builds the server from this checkout and runs
+it with its own Postgres on http://localhost:8080, over plain HTTP and with a hard-coded database password.
+
+```sh
+git clone https://github.com/gocov/gocov && cd gocov
 docker compose up
 ```
 
-This starts Postgres and the server on http://localhost:8080 (migrations apply automatically). Then
-[enable sign-in](docs/sign-in.md) with your forge, sign in — the first screen registers your workspace and mints its
-upload token — and set `GOCOV_TOKEN` and `GOCOV_SERVER` in CI.
-
-For a real instance, every release publishes `ghcr.io/gocov/gocov-server` for amd64 and arm64, and
-[deploy/](deploy/README.md) has the production compose file: the pinned image behind Caddy (TLS included), Postgres
-external or bundled, one `.env` to fill in. The operator's guide — the secret key, your own GitHub App, backups,
-upgrades — is [Self-hosting](docs/self-hosting.md).
+The web UI starts open, without sign-in; registering a workspace needs [sign-in](docs/sign-in.md) set up for
+`http://localhost:8080` (the keys go in a `.env` file next to `docker-compose.yml`). A hosted CI runner cannot reach
+your localhost, so upload from your own machine with the [CLI](docs/cli.md) and `-server http://localhost:8080`.
 
 ## Documentation
 
@@ -89,6 +123,24 @@ repository:
   [forge apps & credentials](docs/forge-connections.md), [configuration](docs/configuration.md),
   [development](docs/development.md)
 
+## Contributing and support
+
+Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) covers building, pull requests and the
+[Contributor License Agreement](CLA.md) you sign once. Questions, bugs and feature requests go to
+[GitHub issues](https://github.com/gocov/gocov/issues); security issues go privately, as [SECURITY.md](SECURITY.md)
+describes.
+
 ## License
 
-AGPL-3.0 — see [LICENSE](LICENSE).
+gocov is licensed under the [AGPL-3.0](LICENSE). In practice:
+
+- Using gocov, hosted or on your own server without changes, places no license obligations on your code. Your
+  repositories and coverage reports stay yours, closed-source ones included.
+- The CI integrations — the [GitHub Action](https://github.com/gocov/gocov-action), the
+  [Bitbucket pipe](https://github.com/gocov/upload-pipe), the
+  [GitLab component](https://github.com/gocov/gitlab-component) and the
+  [CircleCI orb](https://github.com/gocov/circleci-orb) — are MIT-licensed.
+- If you change gocov and let other people use your changed version over a network, the AGPL asks you to offer them its
+  source code.
+
+This is a summary, not legal advice; [LICENSE](LICENSE) is the text that applies.

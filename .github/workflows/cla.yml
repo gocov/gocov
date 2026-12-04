@@ -1,0 +1,54 @@
+name: cla
+
+# The CLA check: scripts/cla.sh records signatures and sets the `cla`
+# status a pull request needs. It describes itself; docs/development.md
+# has the one-time setup.
+#
+# pull_request_target and issue_comment runs get this repository's token
+# even for a pull request from a fork, which is the point: the status, the
+# comment and the signatures have to be written. So nothing from the pull
+# request runs here. The checkout is the base branch (both triggers'
+# default ref), cut down to the script and the CLA it reads the signing
+# phrase from, and the script only ever compares comment bodies.
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] -- never checks out or runs the pull request's code; see above
+    types: [opened, reopened, synchronize]
+  issue_comment:
+    types: [created, edited]
+
+permissions: {}
+
+jobs:
+  cla-bot:
+    name: CLA bot
+    # Every pull request event, but of the comments only those on a pull
+    # request that mention the CLA (contains() ignores case).
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request && contains(github.event.comment.body, 'I have read the CLA'))
+    runs-on: ubuntu-24.04
+    # One run per pull request at a time, so an older run cannot set the
+    # status after a newer one. A queued run this replaces loses nothing:
+    # every run reads all of the pull request's comments.
+    concurrency:
+      group: cla-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write # signatures.jsonl on the cla-signatures branch
+      statuses: write # the cla status on the pull request's head commit
+      pull-requests: write # the comment that names who still has to sign
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/cla.sh
+            CLA.md
+          sparse-checkout-cone-mode: false
+      - name: Check and record signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: bash scripts/cla.sh
