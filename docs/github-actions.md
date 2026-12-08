@@ -70,6 +70,7 @@ The job then needs no `id-token` permission.
 | `token`         | the workspace upload token; leave it out when the job [uploads via OIDC](#uploading-without-a-token) |
 | `part`          | names one slice of a matrix or multi-job build — see [Parts](parts.md)                       |
 | `ignore`        | glob patterns for files to leave out, comma-separated or one per line — see [Ignoring files](ignoring-files.md) |
+| `test-results`  | JUnit XML test report(s) to upload after the coverage, under the same part — comma-separated, globs allowed; see [Slowest tests](test-results.md). A failed test-results upload only warns, whatever `fail-on-error` says |
 | `server`        | only when self-hosting: your instance's URL. On the hosted service the server is implicit    |
 | `fail-on-error` | `true` (the default) fails the job when installing the CLI or uploading fails; `false` only warns. A [fork PR's tokenless upload](#fork-pull-requests) that is refused never fails the job |
 | `fail-on-gate`  | `true` fails the job, with exit status `3`, when the commit fails its [coverage gate](coverage-gate.md), whatever `fail-on-error` says — see [Blocking merges on coverage](#blocking-merges-on-coverage) |

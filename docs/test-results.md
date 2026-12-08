@@ -17,6 +17,19 @@ a token, an OIDC identity token, or as a [fork PR without a token](pull-requests
 Without a token, a report the server refuses prints its reason and leaves the build green, as a refused coverage
 upload does.
 
+With a CI wrapper, name the report in its input instead, and it goes up after the coverage in the same step, under
+the same part: `test-results` for the [GitHub Action](github-actions.md#options) and the
+[GitLab component](gitlab-ci.md#options), `TEST_RESULTS` for the [Bitbucket pipe](bitbucket-pipelines.md#options),
+`test_results` for the [CircleCI orb](circleci.md#options). A failed test-results upload there only warns; it never
+fails the job.
+
+```yaml
+- uses: gocov/gocov-action@v1
+  with:
+    files: coverage.out
+    test-results: junit.xml
+```
+
 Test results stand apart from coverage: they never touch the [coverage gate](coverage-gate.md), the build status or
 the pull request comment, and a broken report cannot fail or hold up the coverage upload. Either can be uploaded
 without the other.
@@ -29,7 +42,7 @@ Most test runners write JUnit XML directly or through a reporter:
 |---------------|-------------------------------------------------------------------------------------------------------------|
 | Go            | `gotestsum --junitfile junit.xml -- -coverprofile=coverage.out ./...`, or pipe `go test -v` through `go-junit-report` |
 | Jest          | `jest --ci --reporters=default --reporters=jest-junit` (the `jest-junit` package) writes `junit.xml`        |
-| Vitest        | `vitest run --reporter=junit --outputFile=junit.xml`                                                         |
+| Vitest        | `vitest run --reporter=default --reporter=junit --outputFile.junit=junit.xml` (keep `default`, or the CI log loses the test output) |
 | pytest        | `pytest --junitxml=junit.xml`                                                                                |
 | Maven         | Surefire writes one file per test class: `gocov upload-tests target/surefire-reports/TEST-*.xml`            |
 | Gradle        | `gocov upload-tests build/test-results/test/*.xml`                                                           |
