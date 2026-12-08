@@ -24,7 +24,7 @@ if git status --porcelain -- web | grep -q .; then
     web_key=$({
       git rev-parse HEAD
       git diff --no-ext-diff --no-color HEAD -- web
-      git ls-files -o --exclude-standard -- web | while IFS= read -r p; do
+      git ls-files -z -o --exclude-standard -- web | while IFS= read -r -d '' p; do
         echo "$p $(git hash-object -- "$p")"
       done
     } | git hash-object --stdin)
