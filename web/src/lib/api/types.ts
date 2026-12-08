@@ -226,6 +226,29 @@ export interface RepoPage {
   summary: RepoSummary | null;
   trend: TrendPoint[];
   files: FilesView | null;
+  /** The slowest tests of trend_branch's latest commit with test results; null when it has none. */
+  tests: TestsView | null;
+}
+
+/** A commit's test results, every part together. */
+export interface TestsView {
+  sha: string;
+  /** The commit's latest test-results upload. */
+  at: string;
+  parts: number;
+  total: number;
+  failed: number;
+  skipped: number;
+  /** Slowest first. */
+  slowest: TestCaseRow[];
+}
+
+export interface TestCaseRow {
+  /** The JUnit classname, or the enclosing suite's name; may be "". */
+  suite: string;
+  name: string;
+  duration_ms: number;
+  outcome: "passed" | "failed" | "skipped";
 }
 
 export interface RepoSummary {

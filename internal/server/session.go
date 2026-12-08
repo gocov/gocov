@@ -112,12 +112,12 @@ func (s *Server) publicReportCandidate(r *http.Request) bool {
 }
 
 // publicPath reports whether a path must work without a session: the CI
-// surface (upload API, read API, badges, health), the MCP server and the
+// surface (upload and test-results APIs, read API, badges, health), the MCP server and the
 // OAuth endpoints its clients call (which take tokens, never the cookie),
 // embedded assets, the login flow itself and the crawler files. Everything
 // else is a protected page.
 func publicPath(p string) bool {
-	if p == "/api/v1/upload" || p == "/healthz" || p == "/login" ||
+	if p == "/api/v1/upload" || p == "/api/v1/test-results" || p == "/healthz" || p == "/login" ||
 		p == "/mcp" || p == "/mcp/register" || p == "/mcp/token" ||
 		p == "/github/webhook" || p == "/robots.txt" || p == "/sitemap.xml" {
 		return true

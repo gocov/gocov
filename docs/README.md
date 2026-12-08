@@ -31,12 +31,13 @@ that keeps the old tool running until the numbers agree.
 | [Ignoring files](ignoring-files.md)         | Leaving generated code, mocks and dev tooling out of the numbers    |
 | [Public reports](public-reports.md)         | Read-only report pages anyone can open, for public repos            |
 | [Why coverage changed](coverage-changed.md) | Baselines, missing parts, empty diff coverage — the usual surprises |
+| [Slowest tests](test-results.md)            | Uploading JUnit XML test reports and finding the tests that slow CI |
 | [Coding agents](coding-agents.md)           | Letting an agent read the uncovered changed lines and close the gap |
 
 ## Reference
 
-- [CLI](cli.md) — every flag and environment variable of `gocov upload`, `gocov report` and `gocov mcp`
-- [API & badge](api.md) — the upload endpoint, the read API and the SVG badge
+- [CLI](cli.md) — every flag and environment variable of `gocov upload`, `gocov upload-tests`, `gocov report` and `gocov mcp`
+- [API & badge](api.md) — the upload and test-results endpoints, the read API and the SVG badge
 
 ## Self-hosting
 

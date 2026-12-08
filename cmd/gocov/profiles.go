@@ -22,6 +22,26 @@ type profileFile struct {
 	Data []byte
 }
 
+// readFiles reads the files an upload carries, each path once however
+// often it is named, and returns the cleaned paths beside them, in order,
+// for messages about a file.
+func readFiles(paths []string) (read []string, files []profileFile, err error) {
+	for _, path := range paths {
+		if clean := filepath.Clean(path); !slices.Contains(read, clean) {
+			read = append(read, clean)
+		}
+	}
+	files = make([]profileFile, len(read))
+	for i, path := range read {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		files[i] = profileFile{Name: filepath.Base(path), Data: data}
+	}
+	return read, files, nil
+}
+
 // loadProfiles reads the coverage files an upload carries and settles what
 // they share: the format, given or detected from each file's content, and
 // the prefix that maps their paths onto the repo's. The same file named
@@ -37,24 +57,17 @@ type profileFile struct {
 // always got.
 func loadProfiles(paths []string, format, pathPrefix, goMod string, git gitFunc, notice io.Writer) (files []profileFile, resolved, prefix string, err error) {
 	var read []string
-	for _, path := range paths {
-		if clean := filepath.Clean(path); !slices.Contains(read, clean) {
-			read = append(read, clean)
-		}
+	if read, files, err = readFiles(paths); err != nil {
+		return nil, "", "", err
 	}
-	for _, path := range read {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, "", "", err
-		}
-		is := cmp.Or(format, profile.Detect(data))
+	for i, path := range read {
+		is := cmp.Or(format, profile.Detect(files[i].Data))
 		if is == "" {
 			return nil, "", "", fmt.Errorf("could not detect the coverage format of %s: pass -format %s", path, strings.Join(profile.Names(), "|"))
 		}
 		if resolved = cmp.Or(resolved, is); is != resolved {
 			return nil, "", "", fmt.Errorf("%s is %s where %s is %s: the files of one upload share a format, so upload each format with its own -part", path, is, read[0], resolved)
 		}
-		files = append(files, profileFile{Name: filepath.Base(path), Data: data})
 	}
 
 	if pathPrefix != "" {

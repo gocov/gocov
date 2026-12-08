@@ -225,6 +225,43 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// The head commit's test results, in the same two parts as its
+	// coverage, so the repo page lists its slowest tests: one failing, one
+	// skipped, durations from minutes down to milliseconds. The other acme
+	// repos have none, and their pages leave the section out.
+	testCase := func(suite, name string, d time.Duration, outcome store.TestOutcome) store.TestCase {
+		return store.TestCase{Suite: suite, Name: name, Duration: d, Outcome: outcome}
+	}
+	const billing, ledger, api = "github.com/acme/widgets/internal/billing", "github.com/acme/widgets/internal/ledger", "github.com/acme/widgets/internal/api"
+	unitCases := []store.TestCase{
+		testCase(billing, "TestChargeRetriesDeclinedCard", 4820*time.Millisecond, store.TestPassed),
+		testCase(ledger, "TestReconcile/10000_entries", 3140*time.Millisecond, store.TestPassed),
+		testCase(ledger, "TestSettleBatch", 2450*time.Millisecond, store.TestFailed),
+		testCase(billing, "TestRefundPartial", 940*time.Millisecond, store.TestPassed),
+		testCase(billing, "TestCurrencyRounding/JPY_has_no_minor_units", 410*time.Millisecond, store.TestPassed),
+		testCase(ledger, "TestExportOnLeapDay", 0, store.TestSkipped),
+	}
+	unitCases[2].Message = "settle_test.go:88: settled 1199 entries, want 1200"
+	// The long tail: fast unit tests, a few hundred microseconds to tens
+	// of milliseconds each, from a source of their own so the rest of the
+	// seed draws the same numbers it always has.
+	tail := rand.New(rand.NewSource(7))
+	for i := range 180 {
+		unitCases = append(unitCases, testCase(billing, fmt.Sprintf("TestInvoiceLine/case_%03d", i), time.Duration(300+tail.Intn(40_000))*time.Microsecond, store.TestPassed))
+	}
+	intCases := []store.TestCase{
+		testCase(api, "TestCheckout/end_to_end_with_3DS", 2*time.Minute+5*time.Second, store.TestPassed),
+		testCase(api, "TestLedgerExportCSV", 12600*time.Millisecond, store.TestPassed),
+		testCase(api, "TestWebhookReplayIsIgnored", 7300*time.Millisecond, store.TestPassed),
+		testCase(api, "TestRoutesRequireAuth", 1150*time.Millisecond, store.TestPassed),
+	}
+	for part, cases := range map[string][]store.TestCase{"unit": unitCases, "integration": intCases} {
+		run := &store.TestRun{RepoID: repo.ID, CommitSHA: srcUpload.CommitSHA, Branch: "main", Part: part}
+		if err := st.ReplaceTestRun(ctx, run, cases); err != nil {
+			log.Fatal(err)
+		}
+	}
+
 	// A tokenless fork-PR upload, so the "unverified contributor upload"
 	// chip on the upload page is previewable.
 	forkUpload := &store.Upload{

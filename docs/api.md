@@ -78,6 +78,23 @@ verifications, not uploads: the further parts of a run already verified, and a c
 get the same answer without counting again. It is per repo rather than per caller, so once it is reached tokenless
 uploads to that repo wait for the next hour; token and OIDC uploads are never affected.
 
+## Test results
+
+`POST /api/v1/test-results` — multipart form, with the same credentials as an upload: `Authorization: Bearer
+<token>`, or an `oidc_token`, or a fork PR's run claim, each as described above.
+
+| part      | meaning                                                                                                     |
+|-----------|-------------------------------------------------------------------------------------------------------------|
+| `reports` | file, repeatable: a JUnit XML test report. Up to 500 files, 100,000 test cases and 64 MB for the request    |
+| `repo`, `commit`, `branch`, `pr_id`, `part` | as for an upload. Re-uploading a part replaces the commit's results for it |
+
+Returns `201` with `{commit, branch, part, cases, failed, skipped}` — `branch` as stored, which stays the default
+branch for a commit it built — and `repo_created` when a workspace token registered the repo. A file that is not
+JUnit XML, or a request with no test cases at all, is a `422` naming the file; more than 100,000 test cases is a
+`413`. A new part for a commit that already has test results for 50 parts is a `400`; re-uploading one of its parts
+is always allowed. A fork PR's run may upload test results once per `(run_id, run_attempt, part)`, apart from its
+coverage upload. See [Slowest tests](test-results.md).
+
 ## Reading a report
 
 `GET /api/v1/reports/{forge}/{workspace}/{repo}` — a commit's merged report, for tools and coding agents: what a

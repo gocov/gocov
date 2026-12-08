@@ -1,0 +1,6 @@
+/* The name column takes the room the others leave, and its text is cut to
+   it rather than widening the table: width 100% with max-width 0 is what
+   lets a table cell shrink below its content. */
+.SlowestTestsTable__test { width: 100%; max-width: 0; }
+.SlowestTestsTable__name,
+.SlowestTestsTable__suite { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

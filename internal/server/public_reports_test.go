@@ -467,10 +467,18 @@ func TestAPIReportEndpointsFollowPublicReports(t *testing.T) {
 			t.Errorf("anonymous GET %s: status = %d, want 200", path, rec.Code)
 		}
 	}
-	// A read-only view offers no settings to a stranger.
+	// A read-only view offers no settings to a stranger, and shows the
+	// same report members see: the slowest tests among it.
+	run := &store.TestRun{RepoID: f.repo.ID, CommitSHA: "abc1234def", Branch: "main", Part: "default"}
+	if err := f.store.ReplaceTestRun(t.Context(), run, []store.TestCase{{Suite: "s", Name: "TestA", Duration: time.Second, Outcome: store.TestPassed}}); err != nil {
+		t.Fatal(err)
+	}
 	repoPage := decodeJSON[repoPageDTO](t, get(f, paths[0]))
 	if repoPage.Repo.CanSettings {
 		t.Error("anonymous repo page offers the settings button")
+	}
+	if repoPage.Tests == nil || len(repoPage.Tests.Slowest) != 1 {
+		t.Errorf("anonymous repo page tests = %+v, want the seeded one", repoPage.Tests)
 	}
 
 	// Turned off at the instance, the same paths are a 401 in JSON.

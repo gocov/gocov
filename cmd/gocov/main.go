@@ -7,6 +7,11 @@
 //
 //	gocov upload [flags] cover/unit.out cover/integration.out
 //
+// sends a step's JUnit XML test reports, whose slowest tests the repo page
+// lists:
+//
+//	gocov upload-tests [flags] junit.xml
+//
 // and reads a commit's report back, for a person or an agent:
 //
 //	gocov report [flags]
@@ -23,15 +28,12 @@
 package main
 
 import (
-	"cmp"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
-	"github.com/gocov/gocov/internal/config"
 	"github.com/gocov/gocov/internal/hosted"
 	"github.com/gocov/gocov/internal/ignore"
 	"github.com/gocov/gocov/internal/profile"
@@ -104,142 +106,67 @@ func run(args []string) error {
 	if len(args) > 0 && args[0] == "mcp" {
 		return runMCP(args[1:], os.Stdin, os.Stdout, osEnv, runGit, defaultHTTPDoer)
 	}
+	if len(args) > 0 && args[0] == "upload-tests" {
+		return runUploadTests(args[1:], os.Stdout)
+	}
 	if len(args) == 0 || args[0] != "upload" {
-		return errors.New("usage: gocov upload [flags] <coverage file>... | gocov report [flags] | gocov mcp [flags] | gocov version")
+		return errors.New("usage: gocov upload [flags] <coverage file>... | gocov upload-tests [flags] <junit.xml>... | gocov report [flags] | gocov mcp [flags] | gocov version")
 	}
 
-	// The environment only supplies flag defaults here; see internal/config.
-	cfg, err := config.LoadCLI()
+	cmd, err := newUploadCommand("upload", "coverage file", "usage: gocov upload [flags] <coverage file>...",
+		"coverage (e.g. backend, frontend)")
 	if err != nil {
 		return err
 	}
-	cfg.Server = cmp.Or(cfg.Server, defaultServer)
-
-	fs := flag.NewFlagSet("upload", flag.ExitOnError)
-	server := fs.String("server", cfg.Server, "gocov server URL (or $GOCOV_SERVER)")
-	token := fs.String("token", cfg.Token, "per-repo upload token (or $GOCOV_TOKEN)")
-	repo := fs.String("repo", "", "repo slug workspace/repo (default: auto-detect)")
-	commit := fs.String("commit", "", "commit SHA (default: auto-detect)")
-	branch := fs.String("branch", "", "branch name (default: auto-detect)")
-	pr := fs.String("pr", "", "pull request id (default: auto-detect)")
+	fs := cmd.fs
 	format := fs.String("format", "", "coverage profile format: "+strings.Join(profile.Names(), ", ")+" (default: detect from content)")
 	pathPrefix := fs.String("path-prefix", "", "prefix mapping profile paths to repo paths, e.g. the Go module path (default: from go.mod for Go, the checkout directory for OpenCover and xccov)")
-	part := fs.String("part", cfg.Part, "name this slice of the commit's coverage (e.g. backend, frontend) when uploading from separate CI jobs (or $GOCOV_PART)")
-	ignorePats := patternList{patterns: ignore.Parse(cfg.Ignore)}
+	ignorePats := patternList{patterns: ignore.Parse(cmd.cfg.Ignore)}
 	fs.Var(&ignorePats, "ignore", "leave files matching this pattern out of the report, e.g. 'cmd/preview/**' or '*_mock.go'; repeatable or comma-separated (or $GOCOV_IGNORE)")
 	failOnGate := fs.Bool("fail-on-gate", false, fmt.Sprintf("exit with status %d when the coverage gate fails, and %d when an upload sent without a token does not land (other failed uploads exit 1)", exitGateFailed, exitGateUnchecked))
-	if err := fs.Parse(args[1:]); err != nil {
+	paths, err := cmd.parse(args[1:])
+	if err != nil {
 		return err
-	}
-	if fs.NArg() == 0 {
-		return errors.New("usage: gocov upload [flags] <coverage file>...")
-	}
-	// Flag parsing stops at the first file, so a flag behind it would be
-	// opened as one more coverage file.
-	for _, arg := range fs.Args()[1:] {
-		if strings.HasPrefix(arg, "-") {
-			return fmt.Errorf("%s comes after a coverage file: flags go before the files (a file of that name is ./%s)", arg, arg)
-		}
 	}
 	if err := ignore.Validate(ignorePats.patterns); err != nil {
 		return err
 	}
-
-	if *server == "" {
-		return errors.New("server URL required: set -server or $GOCOV_SERVER")
-	}
-	// Auth precedence when no -token/$GOCOV_TOKEN is given (so existing
-	// token users are never affected): mint a forge OIDC identity token if
-	// the workflow granted the id-token permission, else fall back to
-	// tokenless fork-PR mode (a GitHub Actions pull_request run the server
-	// verifies through the App), else error. OIDC removes the pasted secret
-	// for a repo's own push and same-repo PR builds; tokenless covers the
-	// fork PR that has no secret and no id-token at all.
-	// mode names the secret-less auth mode in use — "OIDC" or "tokenless"
-	// — and stays empty when a token is sent, which is what decides below
-	// whether a refused upload fails the build.
-	var mode, oidcToken string
-	// The Actions event payload feeds both the tokenless run identity and
-	// build detection; read it once.
-	ghEvent := readGitHubEvent(osEnv, os.ReadFile)
-	var ghRun runInfo
-	if *token == "" {
-		minted, mintErr := mintGitHubOIDC(osEnv, defaultHTTPDoer, *server)
-		if mintErr != nil {
-			// The id-token permission was present but the request failed.
-			// Report it and fall through to the next auth mode; if none
-			// applies the upload errors below and says why.
-			fmt.Fprintf(os.Stderr, "gocov: OIDC token request failed: %v\n", mintErr)
-		}
-		// Bitbucket and GitLab hand their OIDC token to the job through
-		// the environment directly (no request to make), so it is a read,
-		// not a mint.
-		oidcToken = cmp.Or(minted, envOIDCToken(osEnv))
-		mode = "OIDC"
-		if oidcToken == "" {
-			ghRun = detectGitHubRun(osEnv, ghEvent)
-			if !ghRun.tokenlessEligible() {
-				// The permission is there and the request failed: telling
-				// the user to grant it would send them the wrong way.
-				if mintErr != nil {
-					return fmt.Errorf("no upload credential: the id-token permission is set but GitHub's OIDC token request failed (%w); re-run the job, or set -token or $GOCOV_TOKEN", mintErr)
-				}
-				return errors.New("no upload credential: set -token or $GOCOV_TOKEN, or enable OIDC " +
-					"(GitHub Actions: grant permissions id-token: write; GitLab CI: an id_tokens entry named GOCOV_ID_TOKEN; " +
-					"Bitbucket Pipelines: oidc.audiences with the server URL)")
-			}
-			mode = "tokenless"
-		}
+	cred, mode, build, err := cmd.resolve()
+	if err != nil {
+		return err
 	}
 
-	// Flags win over detection: they are the base, and detection only
-	// answers what they left open.
-	build := buildInfo{Repo: *repo, Commit: *commit, Branch: *branch, PRID: *pr}
-	build.fill(detectBuild(osEnv, runGit, ghEvent))
-	if build.Commit == "" {
-		return errors.New("could not detect commit SHA: pass -commit")
-	}
-
-	profiles, resolvedFormat, prefix, err := loadProfiles(fs.Args(), *format, *pathPrefix, "go.mod", runGit, os.Stderr)
+	profiles, resolvedFormat, prefix, err := loadProfiles(paths, *format, *pathPrefix, "go.mod", runGit, os.Stderr)
 	if err != nil {
 		return err
 	}
 
 	resp, err := upload(uploadRequest{
-		Server:       *server,
-		Token:        *token,
-		OIDCToken:    oidcToken,
+		Server:       *cmd.server,
+		credentials:  cred,
 		Format:       resolvedFormat,
 		PathPrefix:   prefix,
-		Part:         *part,
+		Part:         *cmd.part,
 		Ignore:       ignorePats.patterns,
 		Profiles:     profiles,
 		Uploader:     "gocov " + version,
-		UploaderKind: cfg.Kind(),
+		UploaderKind: cmd.cfg.Kind(),
 		Build:        build,
 		Meta:         detectMeta(osEnv, runGit, build.Commit),
-		Run:          ghRun,
 	})
 	if se, ok := errors.AsType[*serverError](err); ok && len(profiles) > 1 && se.missingProfile() {
 		err = errors.New("this server takes one coverage file per upload (it is older than this CLI): upload each file with its own -part, or upgrade the server")
 	}
 	if err != nil {
-		if mode != "" {
-			// A secret-less build must never break over coverage plumbing:
-			// one readable line with the server's reason, exit 0. Unless
-			// the step was asked to be the gate, which it then did not
-			// check.
-			verb := "failed"
-			if _, ok := errors.AsType[*serverError](err); ok {
-				verb = "rejected"
-			}
-			fmt.Fprintf(os.Stderr, "gocov: %s upload %s — %v\n", mode, verb, err)
-			if *failOnGate {
-				return errGateUnchecked
-			}
-			return nil
+		if !reportSecretLess(mode, "upload", err) {
+			return err
 		}
-		return err
+		// The build stays green — unless the step was asked to be the
+		// gate, which it then did not check.
+		if *failOnGate {
+			return errGateUnchecked
+		}
+		return nil
 	}
 
 	printResult(os.Stdout, resp)
@@ -250,6 +177,14 @@ func run(args []string) error {
 		return fmt.Errorf("%w: %s", errGateFailed, reasons)
 	}
 	return nil
+}
+
+// plural is the noun for n of a thing.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // printResult writes the upload's outcome to the CI log, one line per
@@ -274,11 +209,7 @@ func printResult(w io.Writer, resp *uploadResponse) {
 	}
 	fmt.Fprintln(w)
 	if parted && len(resp.Parts) > 0 {
-		noun := "parts"
-		if len(resp.Parts) == 1 {
-			noun = "part"
-		}
-		fmt.Fprintf(w, "merged from %d %s so far: %s\n", len(resp.Parts), noun, strings.Join(resp.Parts, ", "))
+		fmt.Fprintf(w, "merged from %d %s so far: %s\n", len(resp.Parts), plural(len(resp.Parts), "part", "parts"), strings.Join(resp.Parts, ", "))
 	}
 	// A carried part is an earlier commit's measurement standing in for a
 	// job this commit did not run; name where each came from.

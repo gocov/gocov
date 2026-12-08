@@ -4,21 +4,34 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
 
-type uploadRequest struct {
-	Server string
-	Token  string // empty on a tokenless or OIDC upload
+// credentials is how a request to an upload endpoint authenticates
+// (resolveCredentials): a bearer token, or in its place a forge-minted
+// OIDC identity token, or — with neither — the workflow-run claim of a
+// fork PR's GitHub Actions run, which the server verifies.
+type credentials struct {
+	Token string // empty on a tokenless or OIDC upload
 	// OIDCToken is a forge-minted OIDC identity token, sent in place of a
 	// bearer token when the workflow has the id-token permission but no
 	// pasted GOCOV_TOKEN. Empty otherwise.
-	OIDCToken  string
+	OIDCToken string
+	// Run is the workflow-run claim a tokenless upload authenticates
+	// with; zero fields when a token is sent.
+	Run runInfo
+}
+
+type uploadRequest struct {
+	Server string
+	credentials
 	Format     string
 	PathPrefix string
 	Part       string
@@ -31,9 +44,6 @@ type uploadRequest struct {
 	UploaderKind string
 	Build        buildInfo
 	Meta         metaInfo
-	// Run is the workflow-run claim a tokenless upload authenticates
-	// with; zero fields when a token is sent.
-	Run runInfo
 }
 
 // uploadResponse mirrors the server's POST /api/v1/upload response.
@@ -134,46 +144,10 @@ func send(doer httpDoer, req *http.Request) (int, []byte, error) {
 }
 
 func upload(req uploadRequest) (*uploadResponse, error) {
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	fields := map[string]string{
-		"repo":           req.Build.Repo,
-		"commit":         req.Build.Commit,
-		"branch":         req.Build.Branch,
-		"pr_id":          req.Build.PRID,
-		"format":         req.Format,
-		"path_prefix":    req.PathPrefix,
-		"part":           req.Part,
-		"uploader":       req.Uploader,
-		"uploader_kind":  req.UploaderKind,
-		"ci_provider":    req.Meta.CIProvider,
-		"ci_run_url":     req.Meta.CIRunURL,
-		"commit_message": req.Meta.CommitMessage,
-		"commit_author":  req.Meta.CommitAuthor,
-	}
-	switch {
-	case req.Token != "":
-		// Bearer token authenticates; no form credential needed.
-	case req.OIDCToken != "":
-		fields["oidc_token"] = req.OIDCToken
-	default:
-		fields["run_id"] = req.Run.RunID
-		fields["run_attempt"] = req.Run.RunAttempt
-		fields["head_repo"] = req.Run.HeadRepo
-	}
-	for k, v := range fields {
-		if v == "" {
-			continue
-		}
-		if err := mw.WriteField(k, v); err != nil {
-			return nil, err
-		}
-	}
-	for _, p := range req.Ignore {
-		if err := mw.WriteField("ignore", p); err != nil {
-			return nil, err
-		}
-	}
+	fields := sourceFields(req.Build, req.Meta, req.Part, req.Uploader, req.UploaderKind)
+	fields.Set("format", req.Format)
+	fields.Set("path_prefix", req.PathPrefix)
+	fields["ignore"] = req.Ignore
 	// One file goes in the field it always has. Several go in a field of
 	// their own, so that a server from before it, which reads `profile`
 	// alone, refuses them instead of quietly keeping the first.
@@ -181,12 +155,92 @@ func upload(req uploadRequest) (*uploadResponse, error) {
 	if len(req.Profiles) > 1 {
 		field = "profiles"
 	}
-	for _, p := range req.Profiles {
-		fw, err := mw.CreateFormFile(field, cmp.Or(p.Name, "coverage.out"))
+	files := make([]formFile, len(req.Profiles))
+	for i, p := range req.Profiles {
+		files[i] = formFile{field: field, name: cmp.Or(p.Name, "coverage.out"), data: p.Data}
+	}
+	body, err := postForm(req.Server, "/api/v1/upload", req.credentials, fields, files)
+	if err != nil {
+		return nil, err
+	}
+	var out uploadResponse
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("decoding response: %w", err)
+	}
+	return &out, nil
+}
+
+// keepMethod follows only the redirects that repeat the request as it was
+// (307, 308). The others turn a POST into a GET without its body, and the
+// page they land on — a server's sign-in page, when the endpoint is behind
+// it — would be read as the server's answer.
+func keepMethod(req *http.Request, via []*http.Request) error {
+	if req.Method != via[0].Method {
+		return http.ErrUseLastResponse
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
+}
+
+// formFile is one file of an upload request.
+type formFile struct {
+	field, name string
+	data        []byte
+}
+
+// sourceFields are the form fields every upload request sends: the commit
+// and part its data is of, and where it came from.
+func sourceFields(build buildInfo, meta metaInfo, part, uploader, uploaderKind string) url.Values {
+	return url.Values{
+		"repo":           {build.Repo},
+		"commit":         {build.Commit},
+		"branch":         {build.Branch},
+		"pr_id":          {build.PRID},
+		"part":           {part},
+		"uploader":       {uploader},
+		"uploader_kind":  {uploaderKind},
+		"ci_provider":    {meta.CIProvider},
+		"ci_run_url":     {meta.CIRunURL},
+		"commit_message": {meta.CommitMessage},
+		"commit_author":  {meta.CommitAuthor},
+	}
+}
+
+// postForm posts a multipart request to path on server — fields, leaving
+// out empty values, the form credential cred carries if any, then files —
+// and returns the body of the 201 it expects. Any other answer is a
+// *serverError.
+func postForm(server, path string, cred credentials, fields url.Values, files []formFile) ([]byte, error) {
+	switch {
+	case cred.Token != "":
+		// Bearer token authenticates; no form credential needed.
+	case cred.OIDCToken != "":
+		fields.Set("oidc_token", cred.OIDCToken)
+	default:
+		fields.Set("run_id", cred.Run.RunID)
+		fields.Set("run_attempt", cred.Run.RunAttempt)
+		fields.Set("head_repo", cred.Run.HeadRepo)
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, vs := range fields {
+		for _, v := range vs {
+			if v == "" {
+				continue
+			}
+			if err := mw.WriteField(k, v); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, f := range files {
+		fw, err := mw.CreateFormFile(f.field, f.name)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := fw.Write(p.Data); err != nil {
+		if _, err := fw.Write(f.data); err != nil {
 			return nil, err
 		}
 	}
@@ -194,19 +248,21 @@ func upload(req uploadRequest) (*uploadResponse, error) {
 		return nil, err
 	}
 
-	endpoint := strings.TrimSuffix(req.Server, "/") + "/api/v1/upload"
-	httpReq, err := http.NewRequest(http.MethodPost, endpoint, &buf)
+	httpReq, err := http.NewRequest(http.MethodPost, strings.TrimSuffix(server, "/")+path, &buf)
 	if err != nil {
 		return nil, err
 	}
-	if req.Token != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+req.Token)
+	if cred.Token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+cred.Token)
 	}
 	httpReq.Header.Set("Content-Type", mw.FormDataContentType())
 
-	status, body, err := send(&http.Client{Timeout: 60 * time.Second}, httpReq)
+	status, body, err := send(&http.Client{Timeout: 60 * time.Second, CheckRedirect: keepMethod}, httpReq)
 	if err != nil {
 		return nil, err
+	}
+	if status >= 300 && status < 400 {
+		return nil, &serverError{code: status, msg: "the server redirected the upload instead of taking it: check the server URL, and that the server is recent enough for this command"}
 	}
 	if status != http.StatusCreated {
 		var apiErr struct {
@@ -217,9 +273,5 @@ func upload(req uploadRequest) (*uploadResponse, error) {
 		}
 		return nil, &serverError{code: status, msg: string(body)}
 	}
-	var out uploadResponse
-	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("decoding response: %w", err)
-	}
-	return &out, nil
+	return body, nil
 }

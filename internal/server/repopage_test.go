@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gocov/gocov/internal/store"
 )
@@ -287,7 +289,7 @@ func TestAPIRepoPageWithoutReports(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	for _, want := range []string{`"summary":null`, `"files":null`, `"trend":[]`, `"branches":[]`} {
+	for _, want := range []string{`"summary":null`, `"files":null`, `"trend":[]`, `"branches":[]`, `"tests":null`} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("empty repo page missing %s:\n%s", want, rec.Body)
 		}
@@ -349,5 +351,53 @@ func TestAPIRepoSettingsButtonOnOpenInstance(t *testing.T) {
 				t.Errorf("repo settings = %d, want the open instance's 404", rec.Code)
 			}
 		})
+	}
+}
+
+// The repo page lists the slowest tests of the selected branch's latest
+// tested commit, every part together, whether or not it has coverage.
+func TestAPIRepoSlowestTests(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := t.Context()
+	replace := func(commit, branch, part string, cases ...store.TestCase) {
+		t.Helper()
+		run := &store.TestRun{RepoID: f.repo.ID, CommitSHA: commit, Branch: branch, Part: part}
+		if err := f.store.ReplaceTestRun(ctx, run, cases); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace("c1", "main", "unit",
+		store.TestCase{Suite: "store", Name: "TestQuick", Duration: 1500 * time.Microsecond, Outcome: store.TestPassed},
+		store.TestCase{Suite: "store", Name: "TestBroken", Duration: 2 * time.Second, Outcome: store.TestFailed, Message: "boom"},
+		store.TestCase{Suite: "store", Name: "TestLater", Outcome: store.TestSkipped},
+	)
+	replace("c1", "main", "e2e", store.TestCase{Suite: "checkout", Name: "pays", Duration: 9 * time.Second, Outcome: store.TestPassed})
+	replace("f1", "feat", "unit", store.TestCase{Suite: "feat", Name: "TestNew", Duration: time.Second, Outcome: store.TestPassed})
+
+	page := decodeJSON[repoPageDTO](t, get(f, "/api/ui/repos/bitbucket/acme/widgets"))
+	if page.Tests == nil {
+		t.Fatal("tests = null, want the main branch's")
+	}
+	got := *page.Tests
+	got.At = time.Time{}
+	want := testsDTO{SHA: "c1", Parts: 2, Total: 4, Failed: 1, Skipped: 1, Slowest: []testCaseDTO{
+		{Suite: "checkout", Name: "pays", DurationMS: 9000, Outcome: "passed"},
+		{Suite: "store", Name: "TestBroken", DurationMS: 2000, Outcome: "failed"},
+		{Suite: "store", Name: "TestQuick", DurationMS: 1.5, Outcome: "passed"},
+		{Suite: "store", Name: "TestLater", DurationMS: 0, Outcome: "skipped"},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("tests =\n%+v\nwant\n%+v", got, want)
+	}
+	// A failure's message stays out of the page.
+	if body := get(f, "/api/ui/repos/bitbucket/acme/widgets").Body.String(); strings.Contains(body, "boom") {
+		t.Error("the repo page carries a failure message")
+	}
+	// The branch filter moves the section with the rest of the page.
+	if page := decodeJSON[repoPageDTO](t, get(f, "/api/ui/repos/bitbucket/acme/widgets?branch=feat")); page.Tests == nil || page.Tests.SHA != "f1" {
+		t.Errorf("feat tests = %+v, want f1's", page.Tests)
+	}
+	if page := decodeJSON[repoPageDTO](t, get(f, "/api/ui/repos/bitbucket/acme/widgets?branch=nope")); page.Tests != nil {
+		t.Errorf("untested branch tests = %+v, want null", page.Tests)
 	}
 }

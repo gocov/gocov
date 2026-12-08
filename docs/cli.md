@@ -2,6 +2,7 @@
 
 ```
 gocov upload [flags] <coverage file>...
+gocov upload-tests [flags] <junit.xml>...
 gocov report [flags]
 gocov mcp [flags]
 gocov version
@@ -65,6 +66,27 @@ own part to keep the match exact.
 
 `GOCOV_PART` is handy for matrix jobs that already expose the variant in the environment. `GOCOV_IGNORE` takes
 several patterns separated by commas or newlines. Flags win over the environment.
+
+## Uploading test results
+
+`gocov upload-tests` sends a step's JUnit XML test reports, whose [slowest tests](test-results.md) the repo page lists.
+It takes the same `-token`, `-server`, `-repo`, `-commit`, `-branch`, `-pr` and `-part` flags as `gocov upload`,
+authenticates and detects the build the same way, and sends every file it is given as one upload:
+
+```sh
+gocov upload-tests -part unit junit.xml
+gocov upload-tests target/surefire-reports/TEST-*.xml
+```
+
+It prints what the server stored:
+
+```
+uploaded test results for 9f31c2a: 1204 cases (2 failed, 31 skipped)
+part: unit
+```
+
+As for `gocov upload`, a refused upload sent with a token exits `1`, and one sent without a token prints the reason
+and exits `0`.
 
 ## Reading a report
 

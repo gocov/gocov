@@ -14,6 +14,7 @@ import {
   StatTile,
 } from "@/components/molecules";
 import { FilesTable } from "@/components/organisms/FilesTable";
+import { SlowestTestsTable } from "@/components/organisms/SlowestTestsTable";
 import { TrendChart } from "@/components/organisms/TrendChart";
 import { UploadsTable } from "@/components/organisms/UploadsTable";
 import { VerdictCard } from "@/components/organisms/VerdictCard";
@@ -26,7 +27,8 @@ import "./RepoPage.css";
 
 /**
  * A repository's standing: the latest verdict on the chosen branch, how its
- * coverage moved, the files behind it and the uploads that produced them.
+ * coverage moved, the files behind it, its slowest tests and the uploads
+ * that produced them.
  * The branch filter and the page number live in the URL.
  */
 export default function RepoPage() {
@@ -113,6 +115,8 @@ export default function RepoPage() {
           )}
 
           {data.files !== null && <FilesTable view={data.files} heading={`Files on ${data.trend_branch}`} />}
+
+          {data.tests !== null && <SlowestTestsTable tests={data.tests} branch={data.trend_branch} />}
 
           <section className="stack stack-1">
             <SectionHeader title="Uploads">
