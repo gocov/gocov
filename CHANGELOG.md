@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.0](https://github.com/gocov/gocov/compare/v0.44.0...v0.45.0) (2026-12-08)
+
+
+### Features
+
+* list each branch's slowest tests from uploaded JUnit reports ([#329](https://github.com/gocov/gocov/issues/329)) ([7b2287f](https://github.com/gocov/gocov/commit/7b2287f10bdd2c04703edf7bc6463a4377708962))
+
 ## [0.44.0](https://github.com/gocov/gocov/compare/v0.43.0...v0.44.0) (2026-12-04)
 
 
