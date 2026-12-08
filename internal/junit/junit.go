@@ -240,7 +240,9 @@ func sanitize(data []byte) []byte {
 		} else {
 			n, err = strconv.ParseUint(string(m[2]), 10, 32)
 		}
-		if err == nil && xmlChar(rune(n)) {
+		// A number past the last code point is no character at all; the
+		// bound also keeps the conversion to rune from wrapping.
+		if err == nil && n <= utf8.MaxRune && xmlChar(rune(n)) {
 			return ref
 		}
 		return []byte(" ")

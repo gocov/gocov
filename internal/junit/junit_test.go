@@ -123,6 +123,11 @@ Received: 2
 			},
 		},
 		{
+			name:  "character references past the last code point",
+			input: `<testsuite name="s"><testcase name="a&#x110000;b&#4294967295;c&#xFFFFFFFF;d"/></testsuite>`,
+			want:  []Case{{Suite: "s", Name: "a b c d", Outcome: Passed}},
+		},
+		{
 			name:  "ASCII declaration",
 			input: `<?xml version="1.0" encoding="US-ASCII"?><testsuite name="s"><testcase name="a"/></testsuite>`,
 			want:  []Case{{Suite: "s", Name: "a", Outcome: Passed}},
