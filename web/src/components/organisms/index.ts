@@ -9,6 +9,7 @@ export { ProvenanceCard } from "./ProvenanceCard";
 export { ReportingCard } from "./ReportingCard";
 export { ReposTable } from "./ReposTable";
 export { SetupChecklist } from "./SetupChecklist";
+export { SlowestTestsTable } from "./SlowestTestsTable";
 export { storedLanguage, SnippetPanel } from "./SnippetPanel";
 export { SourceViewer } from "./SourceViewer";
 export { TokenCard } from "./TokenCard";

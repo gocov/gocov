@@ -1327,23 +1327,136 @@ func (s *Store) FinishPush(ctx context.Context, repoID int64, commitSHA string, 
 	return again, err
 }
 
-func (s *Store) ClaimTokenlessUpload(ctx context.Context, repoID, runID, runAttempt int64, part string) (bool, error) {
+func (s *Store) ClaimTokenlessUpload(ctx context.Context, repoID int64, kind store.ClaimKind, runID, runAttempt int64, part string) (bool, error) {
 	tag, err := s.pool.Exec(ctx,
-		`INSERT INTO tokenless_claims (repo_id, run_id, run_attempt, part)
-		 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-		repoID, runID, runAttempt, part)
+		`INSERT INTO tokenless_claims (repo_id, kind, run_id, run_attempt, part)
+		 VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+		repoID, string(kind), runID, runAttempt, part)
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
 }
 
-func (s *Store) ReleaseTokenlessUpload(ctx context.Context, repoID, runID, runAttempt int64, part string) error {
+func (s *Store) ReleaseTokenlessUpload(ctx context.Context, repoID int64, kind store.ClaimKind, runID, runAttempt int64, part string) error {
 	_, err := s.pool.Exec(ctx,
 		`DELETE FROM tokenless_claims
-		 WHERE repo_id = $1 AND run_id = $2 AND run_attempt = $3 AND part = $4`,
-		repoID, runID, runAttempt, part)
+		 WHERE repo_id = $1 AND kind = $2 AND run_id = $3 AND run_attempt = $4 AND part = $5`,
+		repoID, string(kind), runID, runAttempt, part)
 	return err
+}
+
+// keptOnDefault is true, in an upsert of test_runs, when the stored run is
+// its repo's default-branch build — which a later upload of the same
+// commit's part from another branch or a PR must not move.
+const keptOnDefault = `(test_runs.pr_id = '' AND test_runs.branch = (SELECT default_branch FROM repos WHERE id = test_runs.repo_id))`
+
+func (s *Store) ReplaceTestRun(ctx context.Context, run *store.TestRun, cases []store.TestCase) error {
+	run.Count(cases)
+	meta, err := marshalUploadMeta(run.Meta)
+	if err != nil {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+
+	// The upsert locks an existing run's row, so concurrent uploads of one
+	// part replace its cases one after the other: the last to commit wins
+	// whole, never a mix.
+	err = tx.QueryRow(ctx, `
+		INSERT INTO test_runs (repo_id, commit_sha, branch, pr_id, part, cases, failed, skipped, meta)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (repo_id, commit_sha, part) DO UPDATE SET
+			branch = CASE WHEN `+keptOnDefault+` THEN test_runs.branch ELSE EXCLUDED.branch END,
+			pr_id = CASE WHEN `+keptOnDefault+` THEN test_runs.pr_id ELSE EXCLUDED.pr_id END,
+			cases = EXCLUDED.cases, failed = EXCLUDED.failed, skipped = EXCLUDED.skipped,
+			meta = EXCLUDED.meta, updated_at = now()
+		RETURNING id, branch, pr_id, created_at, updated_at`,
+		run.RepoID, run.CommitSHA, run.Branch, run.PRID, run.Part, run.Cases, run.Failed, run.Skipped, meta,
+	).Scan(&run.ID, &run.Branch, &run.PRID, &run.CreatedAt, &run.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM test_cases WHERE run_id = $1`, run.ID); err != nil {
+		return err
+	}
+	rowsIn := make([][]any, 0, len(cases))
+	for _, c := range cases {
+		rowsIn = append(rowsIn, []any{run.ID, c.Suite, c.Name, c.Duration.Microseconds(), string(c.Outcome), c.Message})
+	}
+	if len(rowsIn) > 0 {
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"test_cases"},
+			[]string{"run_id", "suite", "name", "duration_us", "outcome", "message"},
+			pgx.CopyFromRows(rowsIn)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) SlowestTests(ctx context.Context, repoID int64, branch string, limit int) (*store.TestSnapshot, error) {
+	// The latest tested commit is the one of the branch's newest run, with
+	// ListBranchCommitReports' rule for PR builds; every part of it counts.
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, commit_sha, cases, failed, skipped, updated_at FROM test_runs
+		WHERE repo_id = $1 AND commit_sha = (
+			SELECT commit_sha FROM test_runs
+			WHERE repo_id = $1 AND branch = $2
+			  AND (pr_id = '' OR $2 <> (SELECT default_branch FROM repos WHERE id = $1))
+			ORDER BY id DESC LIMIT 1)`,
+		repoID, branch)
+	if err != nil {
+		return nil, err
+	}
+	snap := &store.TestSnapshot{}
+	var (
+		runIDs                 []int64
+		id                     int64
+		cases, failed, skipped int
+		updatedAt              time.Time
+	)
+	_, err = pgx.ForEachRow(rows, []any{&id, &snap.CommitSHA, &cases, &failed, &skipped, &updatedAt}, func() error {
+		runIDs = append(runIDs, id)
+		snap.Parts++
+		snap.Total += cases
+		snap.Failed += failed
+		snap.Skipped += skipped
+		if updatedAt.After(snap.UploadedAt) {
+			snap.UploadedAt = updatedAt
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(runIDs) == 0 {
+		return nil, store.ErrNotFound
+	}
+	// COLLATE "C" breaks duration ties in byte order, whatever the
+	// database's collation, as the in-memory store does.
+	rows, err = s.pool.Query(ctx, `
+		SELECT suite, name, duration_us, outcome, message FROM test_cases
+		WHERE run_id = ANY($1)
+		ORDER BY duration_us DESC, suite COLLATE "C", name COLLATE "C"
+		LIMIT $2`,
+		runIDs, limitArg(limit))
+	if err != nil {
+		return nil, err
+	}
+	snap.Slowest, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (store.TestCase, error) {
+		var c store.TestCase
+		var us int64
+		err := row.Scan(&c.Suite, &c.Name, &us, &c.Outcome, &c.Message)
+		c.Duration = time.Duration(us) * time.Microsecond
+		return c, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return snap, nil
 }
 
 func (s *Store) ListBranchCommitReports(ctx context.Context, repoID int64, branch string, limit int) ([]*store.CommitReport, error) {

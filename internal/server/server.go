@@ -226,6 +226,7 @@ func New(cfg Config) *Server {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/upload", s.handleUpload)
+	s.mux.HandleFunc("POST /api/v1/test-results", s.handleTestResults)
 	// The read API decides access itself (reportapi.go): public reports only.
 	s.mux.HandleFunc("GET /api/v1/reports/{forge}/{slug...}", s.handleReportAPI)
 	// The read API as an MCP server (mcp.go): every method, so the

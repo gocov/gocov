@@ -28,7 +28,8 @@ don't exist — answer with the sign-in redirect, indistinguishably.
 
 ## What shows on a public page
 
-The same report members see, minus the member chrome: no settings, no tokens, no actions. Uploads that arrived
+The same report members see, minus the member chrome: no settings, no tokens, no actions. That includes the
+[slowest tests](test-results.md) and their names. Uploads that arrived
 [tokenless from a fork PR](pull-requests.md#fork-prs-without-a-token) keep their "unverified contributor upload"
 marker on the public page too.
 

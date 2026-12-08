@@ -39,6 +39,7 @@ nav = [
     { Parts = "parts.md" },
     { "Ignoring files" = "ignoring-files.md" },
     { "Why coverage changed" = "coverage-changed.md" },
+    { "Slowest tests" = "test-results.md" },
     { "Coding agents" = "coding-agents.md" },
   ] },
   { Reference = [

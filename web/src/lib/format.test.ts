@@ -7,6 +7,7 @@ import {
   humanBytes,
   level,
   splitPath,
+  testsSummary,
   timeAgo,
   trend,
   uploaderKindLabel,
@@ -55,6 +56,19 @@ test("sizes round to whole KB and one decimal of MB", () => {
 
 test("processing time, CI service and uploader kind read as words", () => {
   expect([412, 999, 1000, 1540].map(duration)).toEqual(["412 ms", "999 ms", "1.0 s", "1.5 s"]);
+  // Test durations: fractions of a millisecond, then minutes and hours,
+  // rounded at each boundary rather than showing "1000 ms" or "60.0 s".
+  expect([0, 0.2, 0.6, 12.4, 999.7, 59_960, 125_000, 3_599_400, 3_780_000].map(duration)).toEqual([
+    "0 ms",
+    "<1 ms",
+    "1 ms",
+    "12 ms",
+    "1.0 s",
+    "1 min 0 s",
+    "2 min 5 s",
+    "59 min 59 s",
+    "1 h 3 min",
+  ]);
   expect(["github", "gitlab", "bitbucket", "circleci", "jenkins", ""].map(ciLabel)).toEqual([
     "GitHub Actions",
     "GitLab CI",
@@ -64,4 +78,9 @@ test("processing time, CI service and uploader kind read as words", () => {
     "",
   ]);
   expect(["cli", "action", "hacker"].map(uploaderKindLabel)).toEqual(["CLI", "Action", ""]);
+});
+
+test("a commit's test results in a line name only what happened", () => {
+  expect(testsSummary({ total: 1, failed: 0, skipped: 0, parts: 1 })).toBe("1 test");
+  expect(testsSummary({ total: 12040, failed: 2, skipped: 31, parts: 3 })).toBe("12,040 tests, 2 failed, 31 skipped, 3 parts");
 });

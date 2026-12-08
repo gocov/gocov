@@ -61,9 +61,21 @@ func (s *Server) buildRepoPage(w http.ResponseWriter, r *http.Request) (*repoPag
 		latest, base *store.CommitReport
 		lastUpload   *store.Upload
 		files        *filesViewDTO
+		tests        *store.TestSnapshot
 	)
 	wg.Go(func() {
 		branches, branchesErr = s.store.RecentBranches(r.Context(), repo.ID, recentUploads)
+	})
+	// The slowest tests of the same branch: of its latest commit with test
+	// results, which need not be the latest with coverage — CI may upload
+	// either alone.
+	wg.Go(func() {
+		var err error
+		if tests, err = s.store.SlowestTests(r.Context(), repo.ID, trendBranch, slowestTestsShown); err != nil && !errors.Is(err, store.ErrNotFound) {
+			// An addition to the page rather than its point: left out,
+			// not failing the page.
+			s.log.Warn("loading slowest tests for repo page", "repo", repo.Slug, "err", err)
+		}
 	})
 	wg.Go(func() {
 		trendReports, trendErr = s.store.ListBranchCommitReports(r.Context(), repo.ID, trendBranch, trendReportLimit)
@@ -112,6 +124,7 @@ func (s *Server) buildRepoPage(w http.ResponseWriter, r *http.Request) (*repoPag
 		Branches:    branches,
 		TrendBranch: trendBranch,
 		Trend:       []trendPointDTO{},
+		Tests:       newTestsDTO(tests),
 	}
 	if dto.Branches == nil {
 		dto.Branches = []string{}
@@ -259,6 +272,7 @@ type repoPageDTO struct {
 	Summary     *repoSummaryDTO `json:"summary"`
 	Trend       []trendPointDTO `json:"trend"`
 	Files       *filesViewDTO   `json:"files"`
+	Tests       *testsDTO       `json:"tests"`
 }
 
 type repoHeadDTO struct {
@@ -301,6 +315,50 @@ type trendPointDTO struct {
 	Coverage   float64   `json:"coverage"`
 	At         time.Time `json:"at"`
 	GateFailed bool      `json:"gate_failed"`
+}
+
+// testsDTO is the test results of the branch's latest tested commit: its
+// totals, every part together, and its slowest cases; nil when the branch
+// has none.
+type testsDTO struct {
+	SHA     string        `json:"sha"`
+	At      time.Time     `json:"at"` // the commit's latest test-results upload
+	Parts   int           `json:"parts"`
+	Total   int           `json:"total"`
+	Failed  int           `json:"failed"`
+	Skipped int           `json:"skipped"`
+	Slowest []testCaseDTO `json:"slowest"`
+}
+
+type testCaseDTO struct {
+	Suite      string  `json:"suite"`
+	Name       string  `json:"name"`
+	DurationMS float64 `json:"duration_ms"`
+	Outcome    string  `json:"outcome"` // passed / failed / skipped
+}
+
+func newTestsDTO(snap *store.TestSnapshot) *testsDTO {
+	if snap == nil {
+		return nil
+	}
+	dto := &testsDTO{
+		SHA:     snap.CommitSHA,
+		At:      snap.UploadedAt,
+		Parts:   snap.Parts,
+		Total:   snap.Total,
+		Failed:  snap.Failed,
+		Skipped: snap.Skipped,
+		Slowest: make([]testCaseDTO, len(snap.Slowest)),
+	}
+	for i, c := range snap.Slowest {
+		dto.Slowest[i] = testCaseDTO{
+			Suite:      c.Suite,
+			Name:       c.Name,
+			DurationMS: float64(c.Duration.Microseconds()) / 1000,
+			Outcome:    string(c.Outcome),
+		}
+	}
+	return dto
 }
 
 // uploadRowDTO is one row of the upload history.
@@ -383,4 +441,7 @@ const (
 	// trendReportLimit bounds the branch history behind the coverage trend
 	// and the dashboard's sparklines.
 	trendReportLimit = 60
+	// slowestTestsShown is how many of the latest tested commit's slowest
+	// tests the repo page lists.
+	slowestTestsShown = 20
 )

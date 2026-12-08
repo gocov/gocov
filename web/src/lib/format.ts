@@ -55,8 +55,29 @@ export function humanBytes(n: number): string {
   return n + " B";
 }
 
-/** A processing time: "412 ms" under a second, "1.5 s" from one on. */
-export const duration = (ms: number) => (ms >= 1000 ? (ms / 1000).toFixed(1) + " s" : `${ms} ms`);
+/**
+ * A length of time given in milliseconds, as precise as a reader wants it:
+ * "412 ms" under a second ("<1 ms" under a millisecond), "1.5 s" under a
+ * minute, then "2 min 5 s" and "1 h 3 min".
+ */
+export function duration(ms: number): string {
+  if (ms > 0 && ms < 0.5) return "<1 ms";
+  if (ms < 999.5) return `${Math.round(ms)} ms`;
+  if (ms < 59_950) return (ms / 1000).toFixed(1) + " s";
+  const secs = Math.round(ms / 1000);
+  if (secs < 3600) return `${Math.floor(secs / 60)} min ${secs % 60} s`;
+  const mins = Math.round(secs / 60);
+  return `${Math.floor(mins / 60)} h ${mins % 60} min`;
+}
+
+/** A commit's test results in a line: "1,204 tests, 2 failed, 3 skipped, 2 parts". */
+export function testsSummary(t: { total: number; failed: number; skipped: number; parts: number }): string {
+  const out = [`${humanInt(t.total)} ${t.total === 1 ? "test" : "tests"}`];
+  if (t.failed > 0) out.push(`${humanInt(t.failed)} failed`);
+  if (t.skipped > 0) out.push(`${humanInt(t.skipped)} skipped`);
+  if (t.parts > 1) out.push(plural(t.parts, "part"));
+  return out.join(", ");
+}
 
 export type Trend = "up" | "down" | "flat";
 

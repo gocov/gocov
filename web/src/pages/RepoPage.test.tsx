@@ -54,6 +54,7 @@ const repo = (over: Partial<RepoPageData> = {}): RepoPageData => ({
       },
     ],
   },
+  tests: null,
   ...over,
 });
 
@@ -100,6 +101,34 @@ test("the trend, the files and the uploads all name the branch they describe", a
   expect(screen.getByRole("heading", { name: "Uploads" })).toBeInTheDocument();
   expect(screen.getByText("All branches, newest first")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Older" })).toHaveAttribute("href", "/repos/github/acme/api?page=1");
+});
+
+test("the branch's slowest tests sit between its files and its uploads", async () => {
+  show(
+    repo({
+      tests: {
+        sha: "a1b2c3d4e5f67890",
+        at: now,
+        parts: 1,
+        total: 3,
+        failed: 1,
+        skipped: 0,
+        slowest: [{ suite: "store", name: "TestMigrate", duration_ms: 2400, outcome: "failed" }],
+      },
+    }),
+  );
+
+  const headings = (await screen.findAllByRole("heading", { level: 2 })).map((h) => h.textContent);
+  expect(headings.indexOf("Slowest tests")).toBeGreaterThan(headings.indexOf("Files on main"));
+  expect(headings.indexOf("Slowest tests")).toBeLessThan(headings.indexOf("Uploads"));
+  expect(screen.getByText("TestMigrate")).toBeInTheDocument();
+  expect(screen.getByText(/3 tests, 1 failed/)).toHaveTextContent("on main");
+});
+
+test("a branch without test results has no tests section", async () => {
+  show(repo());
+  expect(await screen.findByRole("heading", { name: "Uploads" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Slowest tests" })).not.toBeInTheDocument();
 });
 
 test("a repo with no reports yet shows neither summary nor trend", async () => {

@@ -116,6 +116,12 @@ try {
   await go("/repos/bitbucket/acme/widgets", `document.querySelector('.TrendChart')`);
   await shoot("gate-verdict.png", await rectOf(`(document.querySelector('.VerdictCard').closest('.Card') ?? document.querySelector('.VerdictCard'))`, 12));
   await shoot("trend.png", await rectOf(`(document.querySelector('.TrendChart').closest('.Card') ?? document.querySelector('.TrendChart'))`, 6));
+  // And its slowest tests, cut a few rows below the failing one.
+  await shoot("slowest-tests.png", await evaluate(`(() => {
+    const s = document.querySelector('.SlowestTestsTable'), r = s.getBoundingClientRect();
+    const last = s.querySelectorAll('tbody tr')[7] ?? s;
+    return { x: r.left + scrollX - 6, y: r.top + scrollY - 6, width: r.width + 12, height: last.getBoundingClientRect().bottom - r.top + 12 };
+  })()`));
 
   // 5–6. The two-part upload and a source file with newly uncovered lines.
   const upload = await evaluate(`[...document.querySelectorAll('a')].map(a => a.getAttribute('href')).find(h => /^\\/uploads\\/\\d+$/.test(h || ''))`);

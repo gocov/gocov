@@ -367,6 +367,92 @@ type UploadFile struct {
 	Blocks       []profile.Block
 }
 
+// TestOutcome is how a test case ended.
+type TestOutcome string
+
+const (
+	TestPassed  TestOutcome = "passed"
+	TestFailed  TestOutcome = "failed" // a JUnit <failure> or <error>
+	TestSkipped TestOutcome = "skipped"
+)
+
+// TestRun is one part's test results for a commit: the latest JUnit upload
+// of that (commit, part). Uploading the part again replaces its cases, the
+// way a re-uploaded coverage part replaces its report. Test results stand
+// apart from coverage: a commit may have either without the other.
+type TestRun struct {
+	ID        int64
+	RepoID    int64
+	CommitSHA string
+	Branch    string
+	PRID      string // empty when not a PR build
+	Part      string
+	// Cases counts the run's test cases; Failed and Skipped count those
+	// that ended so. Kept on the run, so totals need no scan of the cases.
+	Cases   int
+	Failed  int
+	Skipped int
+	// Meta is the provenance of the run's latest upload, as for coverage
+	// uploads (Tokenless marks a fork PR's unverified upload).
+	Meta UploadMeta
+	// CreatedAt is when the (commit, part) was first uploaded and stays
+	// across replacements, as a commit report's does, so re-running an old
+	// commit's job does not make it its branch's latest; UpdatedAt is its
+	// latest upload.
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// TestCase is one test case of a run.
+type TestCase struct {
+	Suite    string // the JUnit classname, or the enclosing suite's name
+	Name     string
+	Duration time.Duration
+	Outcome  TestOutcome
+	// Message is a failed case's failure message, clipped; empty for cases
+	// that did not fail.
+	Message string
+}
+
+// Count sets the run's case counts from its cases — the one place both
+// store implementations take them from (ReplaceTestRun).
+func (r *TestRun) Count(cases []TestCase) {
+	r.Cases, r.Failed, r.Skipped = len(cases), 0, 0
+	for _, c := range cases {
+		switch c.Outcome {
+		case TestFailed:
+			r.Failed++
+		case TestSkipped:
+			r.Skipped++
+		}
+	}
+}
+
+// TestSnapshot is the test results of one commit, every part of it
+// together (SlowestTests).
+type TestSnapshot struct {
+	CommitSHA string
+	// UploadedAt is the commit's latest test-results upload.
+	UploadedAt time.Time
+	Parts      int
+	Total      int
+	Failed     int
+	Skipped    int
+	// Slowest are the commit's slowest cases across its parts, slowest
+	// first.
+	Slowest []TestCase
+}
+
+// ClaimKind names what a tokenless claim admits. One workflow run of a
+// fork PR may upload a part's coverage and its test results; each is
+// claimed apart, so the second is not refused as a replay of the first.
+type ClaimKind string
+
+const (
+	ClaimCoverage ClaimKind = "coverage"
+	ClaimTests    ClaimKind = "tests"
+)
+
 // Store is the persistence interface used by the server.
 type Store interface {
 	CreateRepo(ctx context.Context, r *Repo) error
@@ -376,7 +462,8 @@ type Store interface {
 	// concurrently with settings saves, and a full-row save carrying a
 	// stale value must not revert them.
 	UpdateRepo(ctx context.Context, r *Repo) error
-	// DeleteRepo removes a repo together with its uploads and per-file rows.
+	// DeleteRepo removes a repo together with its uploads, per-file rows and
+	// test results.
 	// Raw profile blobs are not touched; callers clean those up first.
 	DeleteRepo(ctx context.Context, id int64) error
 	// SetRepoVisibility updates only the repo's cached forge visibility —
@@ -611,16 +698,34 @@ type Store interface {
 	// card merges the way the recompute does (CommitTx.PartFiles).
 	PartFiles(ctx context.Context, uploadIDs []int64) ([]*UploadFile, error)
 
+	// ReplaceTestRun stores run's test results with cases, replacing those
+	// of an earlier upload of the same (repo, commit, part): the latest
+	// upload wins, as for coverage parts. run.Cases, Failed and Skipped are
+	// counted from cases. A replaced run keeps its ID and CreatedAt, and a
+	// run the repo's default branch built (no PR) stays on that branch when
+	// another branch or a PR uploads the same commit's part, as merged
+	// reports do (core.Pipeline.Recompute). Sets run.ID, Branch, PRID,
+	// CreatedAt and UpdatedAt from the stored row.
+	ReplaceTestRun(ctx context.Context, run *TestRun, cases []TestCase) error
+	// SlowestTests returns the test results of the latest commit on branch
+	// that has any — the commit of the branch's newest run, runs ordered
+	// by when each (commit, part) was first uploaded — with every part of
+	// the commit together and its limit slowest cases, slowest first (ties
+	// by suite, then name); limit <= 0 means all. As in
+	// ListBranchCommitReports, PR-build runs are left out on the repo's
+	// default branch. ErrNotFound when the branch has no test results.
+	SlowestTests(ctx context.Context, repoID int64, branch string, limit int) (*TestSnapshot, error)
+
 	// ClaimTokenlessUpload records that the (workflow run, attempt, part)
-	// triple has been accepted for a tokenless upload and reports whether
-	// this call won the claim. One accept per triple: a replay of an
-	// already-claimed triple returns false and the upload is refused.
-	// Concurrent claims of the same triple must resolve to exactly one
-	// winner.
-	ClaimTokenlessUpload(ctx context.Context, repoID, runID, runAttempt int64, part string) (bool, error)
+	// triple has been accepted for a tokenless upload of kind and reports
+	// whether this call won the claim. One accept per triple and kind: a
+	// replay of an already-claimed one returns false and the upload is
+	// refused. Concurrent claims of the same one must resolve to exactly
+	// one winner.
+	ClaimTokenlessUpload(ctx context.Context, repoID int64, kind ClaimKind, runID, runAttempt int64, part string) (bool, error)
 	// ReleaseTokenlessUpload forgets a claim whose upload then failed to
 	// land, so the CI job's retry is not locked out by its own failure.
-	ReleaseTokenlessUpload(ctx context.Context, repoID, runID, runAttempt int64, part string) error
+	ReleaseTokenlessUpload(ctx context.Context, repoID int64, kind ClaimKind, runID, runAttempt int64, part string) error
 }
 
 // PushClaim is what ClaimPush decided.

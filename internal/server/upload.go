@@ -251,49 +251,17 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	// Not every ResponseWriter supports deadlines (test recorders do not);
 	// the read is still capped by maxUploadBytes either way.
 	_ = http.NewResponseController(w).SetReadDeadline(start.Add(uploadReadTimeout))
-	token, hasToken := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	var authedRepo *store.Repo
-	var ws *store.Workspace
-	var claim *tokenlessClaim // non-nil on the tokenless path
-	if hasToken && token != "" {
-		// Authenticate before touching the body so invalid tokens cost a
-		// lookup, not a 64MB multipart parse. The tokenless paths cannot
-		// have that luxury: their credentials are form fields.
-		var ok bool
-		if authedRepo, ws, ok = s.lookupUploadToken(w, r, token); !ok {
-			return
-		}
-	} else {
-		var ok bool
-		if claim, authedRepo, ok = s.authFormCredential(w, r); !ok {
-			return
-		}
+	auth, ok := s.authenticateUpload(w, r)
+	if !ok {
+		return
 	}
-	req, ok := s.readUploadRequest(w, r, authedRepo, ws)
+	req, ok := s.readUploadRequest(w, r, auth)
 	if !ok {
 		return
 	}
 	meta := buildUploadMeta(r, req.filenames, req.profileBytes, time.Since(start))
-	if claim != nil {
-		// Server-set only: the flag drives the "unverified contributor
-		// upload" badge and must not be settable through a form field.
-		meta.Tokenless = true
-		// Nor is the CI service a form field here: what was verified is a
-		// GitHub Actions run, and the pipeline places a build by this
-		// field (core's buildPR), which an anonymous caller must not steer.
-		meta.CIProvider = "github"
-		// One accept per (run, attempt, part): first verified upload wins
-		// the triple, replays are refused. Claimed only after verification
-		// so an unverifiable request cannot squat a real run's slot.
-		won, err := s.store.ClaimTokenlessUpload(r.Context(), req.repo.ID, claim.runID, claim.runAttempt, req.part)
-		if err != nil {
-			s.internalError(w, "claiming tokenless upload", err)
-			return
-		}
-		if !won {
-			httpError(w, http.StatusConflict, "workflow run %d (attempt %d) already uploaded part %q; ignoring the duplicate", claim.runID, claim.runAttempt, req.part)
-			return
-		}
+	if !s.claimTokenless(w, r, auth, &req.uploadTarget, store.ClaimCoverage, &meta) {
+		return
 	}
 	res, err := s.pipeline.Accept(r.Context(), core.Submission{
 		Repo:       req.repo,
@@ -310,13 +278,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		Started:    start,
 	})
 	if err != nil {
-		if claim != nil {
-			// The upload did not land; free the triple so the CI job's
-			// retry is not locked out by this failure.
-			if relErr := s.store.ReleaseTokenlessUpload(r.Context(), req.repo.ID, claim.runID, claim.runAttempt, req.part); relErr != nil {
-				s.log.Error("releasing tokenless claim", "repo", req.repo.Slug, "run", claim.runID, "err", relErr)
-			}
-		}
+		s.releaseTokenless(r, auth, &req.uploadTarget, store.ClaimCoverage)
 		if errors.Is(err, ignore.ErrTooCostly) {
 			// The patterns, matched against this report's paths, cost
 			// more than one upload may spend: the input's fault.
@@ -392,9 +354,10 @@ func (s *Server) authFormCredential(w http.ResponseWriter, r *http.Request) (*to
 
 // parseUploadBody caps and parses the multipart request body, writing the
 // error response itself; a false return means the response is written.
-// ParseMultipartForm is idempotent, so the later readUploadRequest re-parse
-// is a no-op — this lets the no-token paths read their credential fields
-// before the request proper is validated.
+// Every upload endpoint reads its fields through it (readUploadTarget), and
+// the no-token paths call it first, to read their credential fields before
+// the request proper is validated: ParseMultipartForm is idempotent, so the
+// second call is a no-op.
 func (s *Server) parseUploadBody(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(formMemory); err != nil {
@@ -404,18 +367,139 @@ func (s *Server) parseUploadBody(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// uploadRequest is one accepted upload: the multipart form's fields after
-// validation and normalization, the repo they resolved to, and the parsed
-// profile with its totals. Everything the flow needs from the request is
-// read once, here, so the handler never reaches back into r.
-type uploadRequest struct {
+// uploadAuth is who sent an upload request (authenticateUpload): the repo
+// its credential names — nil for a workspace token, which names its repo
+// in the form — the workspace token's workspace, and, when the request
+// carries no credential of its own, the fork PR's verified workflow run.
+type uploadAuth struct {
+	repo  *store.Repo
+	ws    *store.Workspace
+	claim *tokenlessClaim // non-nil on the tokenless path
+}
+
+// authenticateUpload authenticates a request to an upload endpoint, by a
+// bearer token or, without one, by a credential in the form
+// (authFormCredential), writing the refusal itself; a false second return
+// means the response is written.
+func (s *Server) authenticateUpload(w http.ResponseWriter, r *http.Request) (uploadAuth, bool) {
+	token, hasToken := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if hasToken && token != "" {
+		// Authenticate before touching the body so invalid tokens cost a
+		// lookup, not a 64MB multipart parse. The tokenless paths cannot
+		// have that luxury: their credentials are form fields.
+		repo, ws, ok := s.lookupUploadToken(w, r, token)
+		return uploadAuth{repo: repo, ws: ws}, ok
+	}
+	claim, repo, ok := s.authFormCredential(w, r)
+	return uploadAuth{repo: repo, claim: claim}, ok
+}
+
+// uploadTarget is what every upload names: the repo, commit, branch, pull
+// request and part its data belongs to, validated and normalized.
+type uploadTarget struct {
 	repo        *store.Repo
 	repoCreated bool // the workspace token registered it just now
 
-	commit     string
-	branch     string
-	prID       string
-	part       string
+	commit string
+	branch string
+	prID   string
+	part   string
+}
+
+// readUploadTarget parses the multipart body and reads the fields every
+// upload endpoint shares, writing the error response itself; a false
+// second return means the response is already written. It resolves the
+// target repo, which a workspace token may register on the spot.
+func (s *Server) readUploadTarget(w http.ResponseWriter, r *http.Request, auth uploadAuth) (*uploadTarget, bool) {
+	if !s.parseUploadBody(w, r) {
+		return nil, false
+	}
+
+	repo, repoCreated, ok := s.resolveUploadRepo(w, r, auth.repo, auth.ws, r.FormValue("repo"))
+	if !ok {
+		return nil, false
+	}
+	t := &uploadTarget{
+		repo:        repo,
+		repoCreated: repoCreated,
+		commit:      r.FormValue("commit"),
+		branch:      cmp.Or(r.FormValue("branch"), repo.DefaultBranch),
+		prID:        r.FormValue("pr_id"),
+	}
+	if t.commit == "" {
+		httpError(w, http.StatusBadRequest, "missing field: commit")
+		return nil, false
+	}
+	if !commitRe.MatchString(t.commit) {
+		httpError(w, http.StatusBadRequest, "invalid commit %q: want up to 64 alphanumeric, dot, dash or underscore characters", t.commit)
+		return nil, false
+	}
+
+	// Omitting the part keeps the historical single-upload behaviour:
+	// everything lands in core.DefaultPart.
+	part, err := core.NormalizePart(r.FormValue("part"))
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "%v", err)
+		return nil, false
+	}
+	t.part = part
+	return t, true
+}
+
+// claimTokenless marks a tokenless upload's provenance and claims its
+// workflow run's (attempt, part) for kind, writing the refusal itself; a
+// false return means the response is written. Uploads with a credential
+// of their own pass through untouched.
+func (s *Server) claimTokenless(w http.ResponseWriter, r *http.Request, auth uploadAuth, t *uploadTarget, kind store.ClaimKind, meta *store.UploadMeta) bool {
+	claim := auth.claim
+	if claim == nil {
+		return true
+	}
+	// Server-set only: the flag drives the "unverified contributor
+	// upload" badge and must not be settable through a form field.
+	meta.Tokenless = true
+	// Nor is the CI service a form field here: what was verified is a
+	// GitHub Actions run, and the pipeline places a build by this field
+	// (core's buildPR), which an anonymous caller must not steer.
+	meta.CIProvider = "github"
+	// One accept per (run, attempt, part) and kind: first verified upload
+	// wins the claim, replays are refused. Claimed only after verification
+	// so an unverifiable request cannot squat a real run's slot.
+	won, err := s.store.ClaimTokenlessUpload(r.Context(), t.repo.ID, kind, claim.runID, claim.runAttempt, t.part)
+	if err != nil {
+		s.internalError(w, "claiming tokenless upload", err)
+		return false
+	}
+	if !won {
+		what := "part"
+		if kind == store.ClaimTests {
+			what = "test results for part"
+		}
+		httpError(w, http.StatusConflict, "workflow run %d (attempt %d) already uploaded %s %q; ignoring the duplicate", claim.runID, claim.runAttempt, what, t.part)
+		return false
+	}
+	return true
+}
+
+// releaseTokenless frees a tokenless upload's claim when the upload did not
+// land, so the CI job's retry is not locked out by this failure.
+func (s *Server) releaseTokenless(r *http.Request, auth uploadAuth, t *uploadTarget, kind store.ClaimKind) {
+	claim := auth.claim
+	if claim == nil {
+		return
+	}
+	if err := s.store.ReleaseTokenlessUpload(r.Context(), t.repo.ID, kind, claim.runID, claim.runAttempt, t.part); err != nil {
+		s.log.Error("releasing tokenless claim", "repo", t.repo.Slug, "run", claim.runID, "err", err)
+	}
+}
+
+// uploadRequest is one accepted coverage upload: the multipart form's
+// fields after validation and normalization, the repo they resolved to,
+// and the parsed profile with its totals. Everything the flow needs from
+// the request is read once, here, so the handler never reaches back into r.
+type uploadRequest struct {
+	uploadTarget
+
 	format     string
 	pathPrefix string
 	ignore     []string // the request's own ignore patterns, validated
@@ -435,42 +519,16 @@ type uploadRequest struct {
 // workspace token may register on the spot) and rejects a commit that has
 // accumulated too many parts, because both answer the same question the
 // validation does: is this upload one we accept at all?
-func (s *Server) readUploadRequest(w http.ResponseWriter, r *http.Request, authedRepo *store.Repo, ws *store.Workspace) (*uploadRequest, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	if err := r.ParseMultipartForm(formMemory); err != nil {
-		httpError(w, http.StatusBadRequest, "invalid multipart form: %v", err)
-		return nil, false
-	}
-
-	repo, repoCreated, ok := s.resolveUploadRepo(w, r, authedRepo, ws, r.FormValue("repo"))
+func (s *Server) readUploadRequest(w http.ResponseWriter, r *http.Request, auth uploadAuth) (*uploadRequest, bool) {
+	target, ok := s.readUploadTarget(w, r, auth)
 	if !ok {
 		return nil, false
 	}
 	req := &uploadRequest{
-		repo:        repo,
-		repoCreated: repoCreated,
-		commit:      r.FormValue("commit"),
-		branch:      cmp.Or(r.FormValue("branch"), repo.DefaultBranch),
-		prID:        r.FormValue("pr_id"),
-		pathPrefix:  strings.TrimSuffix(r.FormValue("path_prefix"), "/"),
+		uploadTarget: *target,
+		pathPrefix:   strings.TrimSuffix(r.FormValue("path_prefix"), "/"),
 	}
-	if req.commit == "" {
-		httpError(w, http.StatusBadRequest, "missing field: commit")
-		return nil, false
-	}
-	if !commitRe.MatchString(req.commit) {
-		httpError(w, http.StatusBadRequest, "invalid commit %q: want up to 64 alphanumeric, dot, dash or underscore characters", req.commit)
-		return nil, false
-	}
-
-	// Omitting the part keeps the historical single-upload behaviour:
-	// everything lands in core.DefaultPart.
-	part, err := core.NormalizePart(r.FormValue("part"))
-	if err != nil {
-		httpError(w, http.StatusBadRequest, "%v", err)
-		return nil, false
-	}
-	req.part = part
+	repo := req.repo
 
 	// Cap the distinct parts per commit before doing any work, so a runaway
 	// part name (e.g. -part $CI_JOB_ID) can't accumulate parts unbounded.
