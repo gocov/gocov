@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 gocov is a self-hostable coverage-tracking service (Coveralls/Codecov alternative): a single Go binary + Postgres, AGPL-3.0. Direct dependencies are pgx and bykclk/env (tag-based env parsing, itself dependency-free); everything else is stdlib.
 
-Package-specific conventions live in `.claude/rules/` and load when you touch the matching paths (`core`, `server`, `forge`, `config`, `store`, `docs`, `web`). Slash commands: `/release`, `/verify-release`, `/check-pins`, `/docs-check`, `/pre-pr`, `/prod-status`.
+Package-specific conventions live in `.claude/rules/` and load when you touch the matching paths (`core`, `server`, `forge`, `config`, `store`, `docs`, `web`). Slash commands: `/release`, `/verify-release`, `/check-pins`, `/docs-check`, `/pre-pr`, `/prod-status`. `.mcp.json` registers gocov's own MCP server (`go run ./cmd/gocov mcp`, built from the checkout): its `get_report` reads this repo's report from app.gocov.dev for the checked-out commit, or for a `branch`, once CI has uploaded it. It is public, so no token is needed.
 
 ## Commands
 

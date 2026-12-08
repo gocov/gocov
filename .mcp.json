@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "gocov": {
+      "command": "go",
+      "args": ["run", "./cmd/gocov", "mcp"]
+    }
+  }
+}
