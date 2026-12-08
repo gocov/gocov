@@ -84,6 +84,7 @@ trust that issuer before its uploads are accepted — see [self-hosting](self-ho
 | `server`        | only when self-hosting: your instance's URL. On the hosted service the server is implicit    |
 | `part`          | names one slice of a build split across jobs — see [Parts](parts.md)                         |
 | `ignore`        | glob patterns for files to leave out, comma-separated, on top of the repo's own — see [Ignoring files](ignoring-files.md) |
+| `test-results`  | JUnit XML test report(s) to upload after the coverage, under the same part — comma-separated, shell globs allowed, artifacts of the jobs in `needs` like the coverage files; see [Slowest tests](test-results.md). They never fail the job |
 | `fail-on-gate`  | `true` fails the job, with exit status `3`, when the commit fails its [coverage gate](coverage-gate.md) — see [Blocking merges on coverage](#blocking-merges-on-coverage) |
 | `allow-failure` | `true` lets the pipeline pass when the upload job fails, over the upload or over the gate    |
 | `version`       | the gocov CLI release to download; the default is the one that component release was tested against |
