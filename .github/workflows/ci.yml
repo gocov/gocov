@@ -35,6 +35,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          # A cache of this job's own. Keyed on go.sum alone it is the
+          # vulncheck job's, which finishes first and saves it, so the
+          # gotestsum the test step builds (and its race-built packages)
+          # were never cached; this file names the gotestsum version.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/ci.yml
       - name: Check version pins agree
         run: ./scripts/check-pins.sh
       - name: gofmt
@@ -48,14 +55,13 @@ jobs:
       # pushes, grant refreshes) behind locks, and a data race there is
       # the kind of bug no test assertion sees. Atomic coverage is what
       # -race needs anyway.
-      # gotestsum runs the same go test and also writes its results as
-      # JUnit XML, which the upload below sends for the repo page's slowest
-      # tests; standard-quiet keeps the log in go test's own format.
+      # gotestsum runs go test and also writes its results as JUnit XML,
+      # which the upload below sends for the repo page's slowest tests.
       - name: Test (with Postgres integration tests, race detector on)
         env:
           GOCOV_TEST_DATABASE_URL: postgres://gocov:gocov@localhost:5432/gocov
         run: >-
-          go run gotest.tools/gotestsum@v1.13.0 --format standard-quiet --junitfile junit.xml --
+          go run gotest.tools/gotestsum@v1.13.0 --junitfile junit.xml --
           -race ./... -covermode=atomic -coverprofile=coverage.out
       - name: Upload coverage to gocov
         uses: gocov/gocov-action@v1
@@ -63,8 +69,7 @@ jobs:
           files: coverage.out
           # One part of the commit's report; the web job uploads the other.
           part: go
-          # The Go tests' results, under the same part. A failed
-          # test-results upload only warns: it never fails the job.
+          # A failed test-results upload only warns: it never fails the job.
           test-results: junit.xml
           # No token: a push or same-repo PR uploads via OIDC (id-token
           # above); a fork PR, which gets no id-token, falls back to the
