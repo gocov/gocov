@@ -10,16 +10,26 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$root" || exit 0
 export NO_COLOR=1
 
-# Each side runs only when its sources changed relative to HEAD (or are untracked).
+# "Changed" means relative to HEAD, untracked files included.
 steps=()
 if git status --porcelain -- '*.go' 'go.mod' 'go.sum' | grep -q .; then
   steps+=("go build ./..." "go vet ./..." "go test ./...")
 fi
-web_skipped=""
-if git status --porcelain -- web/src web/index.html web/package.json web/package-lock.json \
-    web/tsconfig.json web/vite.config.ts | grep -q .; then
+# go test caches its results and vitest does not, so the web side remembers the
+# state of web/ it last passed on and skips a turn that left web/ as it was.
+web_stamp=$(git rev-parse --git-path stop-check-web)
+web_key="" web_skipped=""
+if git status --porcelain -- web | grep -q .; then
   if [ -d web/node_modules ]; then
-    steps+=("npm --prefix web run -s typecheck" "npm --prefix web test -s")
+    web_key=$({
+      git rev-parse HEAD
+      git diff --no-ext-diff --no-color HEAD -- web
+      git ls-files -o --exclude-standard -- web | while IFS= read -r p; do
+        echo "$p $(git hash-object -- "$p")"
+      done
+    } | git hash-object --stdin)
+    [ "$web_key" = "$(cat "$web_stamp" 2>/dev/null)" ] ||
+      steps+=("npm -s --prefix web run typecheck" "npm -s --prefix web test")
   else
     web_skipped=1
   fi
@@ -32,8 +42,10 @@ for step in "${steps[@]}"; do
     exit 0
   }
 done
-# A fresh worktree has no web/node_modules: say so rather than pass silently.
 if [ -n "$web_skipped" ]; then
+  # A fresh worktree has no web/node_modules: say so rather than pass silently.
   jq -n '{systemMessage:"web/ changed, but web/node_modules is missing, so its typecheck and tests did not run. Run: npm --prefix web ci"}'
+elif [ -n "$web_key" ]; then
+  printf '%s\n' "$web_key" > "$web_stamp"
 fi
 exit 0
