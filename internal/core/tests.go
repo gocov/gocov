@@ -68,7 +68,9 @@ type TestSubmission struct {
 	PRID    string // empty when not a PR build
 	Part    string
 	Reports []TestReport
-	Meta    store.UploadMeta
+	// CIProvider is the CI service the upload came from, as the transport
+	// established it ("circleci", …; see buildPR).
+	CIProvider string
 }
 
 // AcceptTests stores a test-results upload: the cases of every report
@@ -76,8 +78,11 @@ type TestSubmission struct {
 // of it. The returned run carries the counts the uploader is told, and its
 // branch as stored — a commit the default branch built stays there.
 func (p *Pipeline) AcceptTests(ctx context.Context, sub TestSubmission) (run *store.TestRun, err error) {
+	// The log takes what it says up front: a deferred call holding sub
+	// would keep every report's bytes alive through the store write.
+	logAttrs := []any{"repo", sub.Repo.Slug, "commit", sub.Commit, "part", sub.Part, "files", len(sub.Reports)}
 	start := time.Now()
-	defer func() { p.logAcceptTests(sub, run, start, err) }()
+	defer func() { p.logAcceptTests(logAttrs, run, start, err) }()
 
 	var cases []junit.Case
 	for _, r := range sub.Reports {
@@ -90,6 +95,7 @@ func (p *Pipeline) AcceptTests(ctx context.Context, sub TestSubmission) (run *st
 		}
 		cases = append(cases, got...)
 	}
+	sub.Reports = nil
 	if len(cases) == 0 {
 		return nil, ErrNoTestCases
 	}
@@ -102,9 +108,8 @@ func (p *Pipeline) AcceptTests(ctx context.Context, sub TestSubmission) (run *st
 		RepoID:    sub.Repo.ID,
 		CommitSHA: sub.Commit,
 		Branch:    sub.Branch,
-		PRID:      buildPR(sub.Repo, sub.Branch, sub.PRID, sub.Meta.CIProvider),
+		PRID:      buildPR(sub.Repo, sub.Branch, sub.PRID, sub.CIProvider),
 		Part:      sub.Part,
-		Meta:      sub.Meta,
 	}
 	if err := p.Store.ReplaceTestRun(ctx, run, stored); err != nil {
 		return nil, err
@@ -112,19 +117,20 @@ func (p *Pipeline) AcceptTests(ctx context.Context, sub TestSubmission) (run *st
 	return run, nil
 }
 
-// storedCase is a parsed case as it may be stored and shown: names on one
-// line and clipped, a message only for a failure, and clipped too.
+// storedCase is a parsed case as it may be stored and shown: its names on
+// one line, and its names and message clipped.
 func storedCase(c junit.Case) store.TestCase {
 	out := store.TestCase{
 		Suite:    clipBytes(oneLine(c.Suite), maxTestNameBytes),
 		Name:     clipBytes(oneLine(c.Name), maxTestNameBytes),
 		Duration: c.Duration,
 		Outcome:  store.TestPassed,
+		// The parser keeps a message for failed cases only.
+		Message: clipBytes(c.Message, maxTestMessageBytes),
 	}
 	switch c.Outcome {
 	case junit.Failed:
 		out.Outcome = store.TestFailed
-		out.Message = clipBytes(strings.TrimSpace(c.Message), maxTestMessageBytes)
 	case junit.Skipped:
 		out.Outcome = store.TestSkipped
 	}
@@ -142,7 +148,8 @@ func oneLine(s string) string {
 	}, s))
 }
 
-// clipBytes cuts s to at most n bytes without splitting a character.
+// clipBytes cuts s to at most n bytes without splitting a character. A cut
+// string is copied, so the rest of a long one is not kept alive with it.
 func clipBytes(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -150,22 +157,16 @@ func clipBytes(s string, n int) string {
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return s[:n]
+	return strings.Clone(s[:n])
 }
 
 // logAcceptTests writes one line per test-results upload, as the accept
 // log does for coverage: at info when it landed, at warn when not.
-func (p *Pipeline) logAcceptTests(sub TestSubmission, run *store.TestRun, start time.Time, err error) {
+func (p *Pipeline) logAcceptTests(attrs []any, run *store.TestRun, start time.Time, err error) {
 	if p.Log == nil {
 		return
 	}
-	attrs := []any{
-		"repo", sub.Repo.Slug,
-		"commit", sub.Commit,
-		"part", sub.Part,
-		"files", len(sub.Reports),
-		"ms", time.Since(start).Milliseconds(),
-	}
+	attrs = append(attrs, "ms", time.Since(start).Milliseconds())
 	if err != nil {
 		p.Log.Warn("test results failed", append(attrs, "err", err)...)
 		return

@@ -381,6 +381,10 @@ const (
 // way a re-uploaded coverage part replaces its report. Test results stand
 // apart from coverage: a commit may have either without the other.
 type TestRun struct {
+	// ID is assigned when the (commit, part) is first uploaded and stays
+	// across replacements, as a commit report's does: runs are ordered by
+	// it, so re-running an old commit's job does not make it its branch's
+	// latest.
 	ID        int64
 	RepoID    int64
 	CommitSHA string
@@ -392,14 +396,7 @@ type TestRun struct {
 	Cases   int
 	Failed  int
 	Skipped int
-	// Meta is the provenance of the run's latest upload, as for coverage
-	// uploads (Tokenless marks a fork PR's unverified upload).
-	Meta UploadMeta
-	// CreatedAt is when the (commit, part) was first uploaded and stays
-	// across replacements, as a commit report's does, so re-running an old
-	// commit's job does not make it its branch's latest; UpdatedAt is its
-	// latest upload.
-	CreatedAt time.Time
+	// UpdatedAt is the run's latest upload.
 	UpdatedAt time.Time
 }
 
@@ -441,6 +438,18 @@ type TestSnapshot struct {
 	// Slowest are the commit's slowest cases across its parts, slowest
 	// first.
 	Slowest []TestCase
+}
+
+// Add counts a run of the snapshot's commit into its totals — the one place
+// both store implementations take them from (SlowestTests).
+func (s *TestSnapshot) Add(r *TestRun) {
+	s.Parts++
+	s.Total += r.Cases
+	s.Failed += r.Failed
+	s.Skipped += r.Skipped
+	if r.UpdatedAt.After(s.UploadedAt) {
+		s.UploadedAt = r.UpdatedAt
+	}
 }
 
 // ClaimKind names what a tokenless claim admits. One workflow run of a
@@ -701,11 +710,11 @@ type Store interface {
 	// ReplaceTestRun stores run's test results with cases, replacing those
 	// of an earlier upload of the same (repo, commit, part): the latest
 	// upload wins, as for coverage parts. run.Cases, Failed and Skipped are
-	// counted from cases. A replaced run keeps its ID and CreatedAt, and a
-	// run the repo's default branch built (no PR) stays on that branch when
-	// another branch or a PR uploads the same commit's part, as merged
-	// reports do (core.Pipeline.Recompute). Sets run.ID, Branch, PRID,
-	// CreatedAt and UpdatedAt from the stored row.
+	// counted from cases. A replaced run keeps its ID, and a run the repo's
+	// default branch built (no PR) stays on that branch when another branch
+	// or a PR uploads the same commit's part, as merged reports do
+	// (core.Pipeline.Recompute). Sets run.ID, Branch, PRID and UpdatedAt
+	// from the stored row.
 	ReplaceTestRun(ctx context.Context, run *TestRun, cases []TestCase) error
 	// SlowestTests returns the test results of the latest commit on branch
 	// that has any — the commit of the branch's newest run, runs ordered
@@ -715,6 +724,10 @@ type Store interface {
 	// ListBranchCommitReports, PR-build runs are left out on the repo's
 	// default branch. ErrNotFound when the branch has no test results.
 	SlowestTests(ctx context.Context, repoID int64, branch string, limit int) (*TestSnapshot, error)
+	// CommitTestParts returns the parts a commit has test results for, in
+	// no particular order — the parts cap needs a count and a membership
+	// test, not the runs.
+	CommitTestParts(ctx context.Context, repoID int64, commitSHA string) ([]string, error)
 
 	// ClaimTokenlessUpload records that the (workflow run, attempt, part)
 	// triple has been accepted for a tokenless upload of kind and reports

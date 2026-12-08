@@ -123,6 +123,11 @@ Received: 2
 			},
 		},
 		{
+			name:  "characters XML forbids though UTF-8 allows them, and references that are not numeric",
+			input: "<testsuite name=\"s\"><testcase name=\"a\uFFFEb\uFFFFc &amp;#27; &#x41;&#66;\"/></testsuite>",
+			want:  []Case{{Suite: "s", Name: "a b c &#27; AB", Outcome: Passed}},
+		},
+		{
 			name:  "character references past the last code point",
 			input: `<testsuite name="s"><testcase name="a&#x110000;b&#4294967295;c&#xFFFFFFFF;d"/></testsuite>`,
 			want:  []Case{{Suite: "s", Name: "a b c d", Outcome: Passed}},
@@ -204,5 +209,14 @@ func TestParseLeavesItsInputAlone(t *testing.T) {
 	}
 	if string(in) != before {
 		t.Errorf("Parse modified its input: %q", in)
+	}
+}
+
+// A clean report — a Go one writes every newline and quote as a character
+// reference — is read where it lies, not copied.
+func TestSanitizeLeavesACleanReportUncopied(t *testing.T) {
+	in := []byte(`<testsuite><testcase name="a" time="1"><failure message="x&#xA;&#34;y&#39;é"/></testcase></testsuite>`)
+	if out := sanitize(in); &out[0] != &in[0] {
+		t.Error("sanitize copied a report that needed no change")
 	}
 }

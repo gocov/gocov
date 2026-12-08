@@ -64,7 +64,8 @@ const maxProfilesPerUpload = 100
 // is built from. It bounds recompute cost (every upload re-reads and
 // re-merges every part under the lock) and catches the -part $CI_JOB_ID
 // mistake, where a varying part name accumulates parts without end. Well
-// above any real matrix.
+// above any real matrix. A commit's test results have the same cap
+// (testresults.go).
 const maxPartsPerCommit = 50
 
 type uploadResponse struct {
@@ -471,11 +472,7 @@ func (s *Server) claimTokenless(w http.ResponseWriter, r *http.Request, auth upl
 		return false
 	}
 	if !won {
-		what := "part"
-		if kind == store.ClaimTests {
-			what = "test results for part"
-		}
-		httpError(w, http.StatusConflict, "workflow run %d (attempt %d) already uploaded %s %q; ignoring the duplicate", claim.runID, claim.runAttempt, what, t.part)
+		httpError(w, http.StatusConflict, "workflow run %d (attempt %d) already uploaded %s for part %q; ignoring the duplicate", claim.runID, claim.runAttempt, kind, t.part)
 		return false
 	}
 	return true

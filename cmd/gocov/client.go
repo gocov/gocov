@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -169,6 +170,20 @@ func upload(req uploadRequest) (*uploadResponse, error) {
 	return &out, nil
 }
 
+// keepMethod follows only the redirects that repeat the request as it was
+// (307, 308). The others turn a POST into a GET without its body, and the
+// page they land on — a server's sign-in page, when the endpoint is behind
+// it — would be read as the server's answer.
+func keepMethod(req *http.Request, via []*http.Request) error {
+	if req.Method != via[0].Method {
+		return http.ErrUseLastResponse
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
+}
+
 // formFile is one file of an upload request.
 type formFile struct {
 	field, name string
@@ -242,9 +257,12 @@ func postForm(server, path string, cred credentials, fields url.Values, files []
 	}
 	httpReq.Header.Set("Content-Type", mw.FormDataContentType())
 
-	status, body, err := send(&http.Client{Timeout: 60 * time.Second}, httpReq)
+	status, body, err := send(&http.Client{Timeout: 60 * time.Second, CheckRedirect: keepMethod}, httpReq)
 	if err != nil {
 		return nil, err
+	}
+	if status >= 300 && status < 400 {
+		return nil, &serverError{code: status, msg: "the server redirected the upload instead of taking it: check the server URL, and that the server is recent enough for this command"}
 	}
 	if status != http.StatusCreated {
 		var apiErr struct {

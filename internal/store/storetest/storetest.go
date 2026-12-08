@@ -2138,8 +2138,7 @@ func testResults(t *testing.T, newStore func(*testing.T) store.Store) {
 	ms := time.Millisecond
 	replace := func(commit, branch, prID, part string, cases ...store.TestCase) *store.TestRun {
 		t.Helper()
-		run := &store.TestRun{RepoID: repo.ID, CommitSHA: commit, Branch: branch, PRID: prID, Part: part,
-			Meta: store.UploadMeta{Uploader: "gocov test"}}
+		run := &store.TestRun{RepoID: repo.ID, CommitSHA: commit, Branch: branch, PRID: prID, Part: part}
 		if err := st.ReplaceTestRun(ctx, run, cases); err != nil {
 			t.Fatal(err)
 		}
@@ -2173,8 +2172,8 @@ func testResults(t *testing.T, newStore func(*testing.T) store.Store) {
 		store.TestCase{Suite: "b", Name: "z", Duration: 2 * time.Second, Outcome: store.TestFailed, Message: "boom"},
 		store.TestCase{Suite: "b", Name: "skip", Outcome: store.TestSkipped},
 	)
-	if unit.ID == 0 || unit.CreatedAt.IsZero() || unit.Cases != 4 || unit.Failed != 1 || unit.Skipped != 1 {
-		t.Fatalf("stored run = %+v, want an id, a creation time and 4 cases (1 failed, 1 skipped)", unit)
+	if unit.ID == 0 || unit.UpdatedAt.IsZero() || unit.Cases != 4 || unit.Failed != 1 || unit.Skipped != 1 {
+		t.Fatalf("stored run = %+v, want an id, an upload time and 4 cases (1 failed, 1 skipped)", unit)
 	}
 	got := slowest("main", 2)
 	want := &store.TestSnapshot{CommitSHA: "c1", UploadedAt: unit.UpdatedAt, Parts: 1, Total: 4, Failed: 1, Skipped: 1,
@@ -2206,14 +2205,23 @@ func testResults(t *testing.T, newStore func(*testing.T) store.Store) {
 	if got.Parts != 2 || got.Total != 6 {
 		t.Errorf("merged parts = %d parts, %d cases; want 2 and 6", got.Parts, got.Total)
 	}
+	parts, err := st.CommitTestParts(ctx, repo.ID, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Sort(parts); !slices.Equal(parts, []string{"e2e", "unit"}) {
+		t.Errorf("CommitTestParts(c1) = %v, want [e2e unit]", parts)
+	}
+	if parts, err := st.CommitTestParts(ctx, repo.ID, "nope"); err != nil || len(parts) != 0 {
+		t.Errorf("CommitTestParts of an untested commit = %v (%v), want none", parts, err)
+	}
 
 	// Uploading a part again replaces its cases and keeps its run.
 	again := replace("c1", "main", "", "unit",
 		store.TestCase{Suite: "a", Name: "x", Duration: 4 * time.Second, Outcome: store.TestFailed, Message: "slow"},
 	)
-	if again.ID != unit.ID || !again.CreatedAt.Equal(unit.CreatedAt) || !again.UpdatedAt.After(unit.UpdatedAt) {
-		t.Errorf("replaced run = id %d created %v updated %v; want id %d, created %v, updated later",
-			again.ID, again.CreatedAt, again.UpdatedAt, unit.ID, unit.CreatedAt)
+	if again.ID != unit.ID || !again.UpdatedAt.After(unit.UpdatedAt) {
+		t.Errorf("replaced run = id %d updated %v; want id %d, updated after %v", again.ID, again.UpdatedAt, unit.ID, unit.UpdatedAt)
 	}
 	got = slowest("main", 0)
 	if wantNames := []string{"e2e.checkout", "a.x", "a.w"}; !slices.Equal(names(got), wantNames) || got.Total != 3 || got.Failed != 1 {

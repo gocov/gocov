@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gocov/gocov/internal/core"
+	"github.com/gocov/gocov/internal/store"
 )
 
 const junitReport = `<?xml version="1.0" encoding="UTF-8"?>
@@ -24,14 +25,7 @@ const junitReport = `<?xml version="1.0" encoding="UTF-8"?>
 func postTestResults(t *testing.T, f *fixture, token string, fields map[string]string, files ...postedFile) *httptest.ResponseRecorder {
 	t.Helper()
 	body, contentType := multipartFiles(t, fields, files...)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/test-results", body)
-	req.Header.Set("Content-Type", contentType)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	rec := httptest.NewRecorder()
-	f.srv.ServeHTTP(rec, req)
-	return rec
+	return postMultipart(f, "/api/v1/test-results", token, body, contentType)
 }
 
 func report(body string) postedFile { return postedFile{"reports", "junit.xml", body} }
@@ -151,7 +145,8 @@ func TestTestResultsTokenless(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("test results after the coverage and a refused try: status = %d, body = %s", rec.Code, rec.Body)
 	}
-	if rec := postTestResults(t, f, "", tokenlessFields(), report(junitReport)); rec.Code != http.StatusConflict {
+	if rec := postTestResults(t, f, "", tokenlessFields(), report(junitReport)); rec.Code != http.StatusConflict ||
+		!strings.Contains(rec.Body.String(), `already uploaded tests for part \"default\"`) {
 		t.Errorf("replayed test results: status = %d, body = %s", rec.Code, rec.Body)
 	}
 	// The fork's PR build is its branch's history, not the default branch's.
@@ -185,5 +180,31 @@ func TestTestResultsBehindSignIn(t *testing.T) {
 	}
 	if _, err := f.store.SlowestTests(t.Context(), f.repo.ID, "main", 1); err != nil {
 		t.Errorf("stored nothing: %v", err)
+	}
+}
+
+// A commit's test results take at most maxPartsPerCommit parts, as its
+// coverage does; a part it has can always be uploaded again.
+func TestTestResultsPartsCap(t *testing.T) {
+	f := newFixture(t, nil)
+	for i := range maxPartsPerCommit {
+		run := &store.TestRun{RepoID: f.repo.ID, CommitSHA: "abc123", Branch: "main", Part: fmt.Sprintf("job-%d", i)}
+		if err := f.store.ReplaceTestRun(t.Context(), run, []store.TestCase{{Name: "a", Outcome: store.TestPassed}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fields := map[string]string{"repo": "acme/widgets", "commit": "abc123", "part": "job-50"}
+	rec := postTestResults(t, f, "secret-token", fields, report(junitReport))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "test results for 50 parts") {
+		t.Errorf("a new part over the cap: status = %d, body = %s", rec.Code, rec.Body)
+	}
+	fields["part"] = "job-7"
+	if rec := postTestResults(t, f, "secret-token", fields, report(junitReport)); rec.Code != http.StatusCreated {
+		t.Errorf("re-uploading a part at the cap: status = %d, body = %s", rec.Code, rec.Body)
+	}
+	// Another commit starts from none.
+	fields["commit"], fields["part"] = "def456", "job-50"
+	if rec := postTestResults(t, f, "secret-token", fields, report(junitReport)); rec.Code != http.StatusCreated {
+		t.Errorf("another commit: status = %d, body = %s", rec.Code, rec.Body)
 	}
 }

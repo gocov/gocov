@@ -3,9 +3,9 @@
 -- (store.Store.ReplaceTestRun, SlowestTests).
 --
 -- A run is one part's results for one commit; uploading the part again
--- replaces its cases but keeps the row, so id and created_at stay when the
--- (commit, part) was first seen and order commits the way commit_reports
--- ids do. The counts are written with the run, so totals never scan cases.
+-- replaces its cases but keeps the row, so its id orders commits by when
+-- the (commit, part) was first seen, the way commit_reports ids do. The
+-- counts are written with the run, so totals never scan cases.
 CREATE TABLE test_runs (
     id         BIGSERIAL PRIMARY KEY,
     repo_id    BIGINT NOT NULL REFERENCES repos (id) ON DELETE CASCADE,
@@ -16,7 +16,6 @@ CREATE TABLE test_runs (
     cases      INT    NOT NULL,
     failed     INT    NOT NULL,
     skipped    INT    NOT NULL,
-    meta       JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (repo_id, commit_sha, part)

@@ -17,11 +17,10 @@ func TestAcceptTests(t *testing.T) {
 	longName := strings.Repeat("é", maxTestNameBytes) // two bytes each
 	run, err := p.AcceptTests(ctx, TestSubmission{
 		Repo: repo, Commit: "c1", Branch: "main", Part: "unit",
-		Meta: store.UploadMeta{Uploader: "gocov v1"},
 		Reports: []TestReport{
 			{Name: "unit.xml", Data: []byte(`<testsuite name="pkg">
 				<testcase classname="pkg" name="TestFast" time="0.001"/>
-				<testcase classname="pkg" name="TestTable/case&#10;two	tabs" time="2.5"><failure message="  want 2  ">trace</failure></testcase>
+				<testcase classname="pkg" name="TestTable/case&#10;two	tabs" time="2.5"><failure message="want 2">trace</failure></testcase>
 				<testcase classname="pkg" name="TestSkip"><skipped message="not on CI"/></testcase>
 			</testsuite>`)},
 			{Name: "more.xml", Data: []byte(`<testsuites><testsuite><testcase classname="other" name="` + longName + `" time="1"/></testsuite></testsuites>`)},
@@ -39,7 +38,7 @@ func TestAcceptTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []store.TestCase{
-		// Line breaks and tabs fold into spaces; the message is trimmed.
+		// Line breaks and tabs fold into spaces.
 		{Suite: "pkg", Name: "TestTable/case two tabs", Duration: 2500 * time.Millisecond, Outcome: store.TestFailed, Message: "want 2"},
 		// Clipped to the byte limit without splitting a character.
 		{Suite: "other", Name: longName[:maxTestNameBytes], Duration: time.Second, Outcome: store.TestPassed},
@@ -69,8 +68,8 @@ func TestAcceptTestsCircleCIDefaultBranchIsNoPR(t *testing.T) {
 	p, _, repo := newPipeline(t, store.Gate{})
 	run, err := p.AcceptTests(t.Context(), TestSubmission{
 		Repo: repo, Commit: "c1", Branch: "main", PRID: "12", Part: "default",
-		Meta:    store.UploadMeta{CIProvider: "circleci"},
-		Reports: []TestReport{{Name: "r.xml", Data: []byte(`<testsuite><testcase name="a"/></testsuite>`)}},
+		CIProvider: "circleci",
+		Reports:    []TestReport{{Name: "r.xml", Data: []byte(`<testsuite><testcase name="a"/></testsuite>`)}},
 	})
 	if err != nil {
 		t.Fatal(err)

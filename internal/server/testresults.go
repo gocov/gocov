@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/gocov/gocov/internal/core"
@@ -50,28 +51,36 @@ func (s *Server) handleTestResults(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The parts cap of coverage (maxPartsPerCommit), for the same reason: a
+	// part name that varies by job (-part $CI_JOB_ID) would add a run with
+	// every job, and the repo page reads each one. Re-uploading a part the
+	// commit has is always allowed — it replaces. Checked before the reports
+	// are read, so an upload over the cap costs no parse.
+	if parts, err := s.store.CommitTestParts(r.Context(), target.repo.ID, target.commit); err != nil {
+		s.internalError(w, "counting commit test parts", err)
+		return
+	} else if len(parts) >= maxPartsPerCommit && !slices.Contains(parts, target.part) {
+		httpError(w, http.StatusBadRequest, "commit %s already has test results for %d parts (the maximum); check that the upload's part name is stable across CI jobs", target.commit, len(parts))
+		return
+	}
 	reports, ok := readTestReports(w, r)
 	if !ok {
 		return
 	}
-	names := make([]string, len(reports))
-	size := 0
-	for i, rep := range reports {
-		names[i] = rep.Name
-		size += len(rep.Data)
-	}
-	meta := buildUploadMeta(r, names, size, time.Since(start))
+	// Test results keep no provenance; the CI service is what the pipeline
+	// reads (core.buildPR), which a tokenless upload has set for it.
+	meta := buildUploadMeta(r, nil, 0, 0)
 	if !s.claimTokenless(w, r, auth, target, store.ClaimTests, &meta) {
 		return
 	}
 	run, err := s.pipeline.AcceptTests(r.Context(), core.TestSubmission{
-		Repo:    target.repo,
-		Commit:  target.commit,
-		Branch:  target.branch,
-		PRID:    target.prID,
-		Part:    target.part,
-		Reports: reports,
-		Meta:    meta,
+		Repo:       target.repo,
+		Commit:     target.commit,
+		Branch:     target.branch,
+		PRID:       target.prID,
+		Part:       target.part,
+		Reports:    reports,
+		CIProvider: meta.CIProvider,
 	})
 	if err != nil {
 		s.releaseTokenless(r, auth, target, store.ClaimTests)

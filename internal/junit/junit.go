@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -86,15 +85,16 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 	d.CharsetReader = charsetReader
 
 	var (
-		cases     []Case
-		suites    []string // names of the enclosing <testsuite>s, innermost last
-		cur       *Case    // the <testcase> being read; nil outside one
-		curDepth  int      // the depth of cur's element
-		collect   bool     // cur's message comes from the text being read
-		text      []byte
-		depth     int
-		sawRoot   bool
-		failDepth int // the depth of the <failure>/<error> being collected
+		cases    []Case
+		suites   []string // names of the enclosing <testsuite>s, innermost last
+		cur      *Case    // the <testcase> being read; nil outside one
+		curDepth int      // the depth of cur's element
+		// collect: cur's message comes from the text of the <failure> or
+		// <error> being read, one level under cur.
+		collect bool
+		text    []byte
+		depth   int
+		sawRoot bool
 	)
 	for {
 		tok, err := d.Token()
@@ -137,7 +137,6 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 					cur.Outcome = Failed
 					cur.Message = attr(t, "message")
 					collect = cur.Message == ""
-					failDepth = depth
 					text = text[:0]
 				}
 			case cur != nil && depth == curDepth+1 && name == "skipped":
@@ -147,7 +146,7 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 			}
 		case xml.EndElement:
 			switch {
-			case cur != nil && depth == failDepth && collect:
+			case collect && depth == curDepth+1:
 				cur.Message = strings.TrimSpace(string(text))
 				collect = false
 			case cur != nil && depth == curDepth:
@@ -206,47 +205,96 @@ func seconds(s string) time.Duration {
 	return time.Duration(f * float64(time.Second))
 }
 
-// charRefRe matches a numeric character reference.
-var charRefRe = regexp.MustCompile(`&#(?:x([0-9a-fA-F]{1,8})|([0-9]{1,10}));`)
-
-// sanitize makes a report readable by encoding/xml, which refuses (with
-// no lenient mode) the characters XML 1.0 forbids, raw or referenced, and
-// invalid UTF-8. data is not modified; a copy is made only when needed.
+// sanitize makes a report readable by encoding/xml, which refuses — with no
+// lenient mode — invalid UTF-8 and the characters XML 1.0 forbids, raw or as
+// character references: each forbidden character becomes a space and each
+// invalid byte U+FFFD, in one pass. data is not modified, and comes back as
+// it is when nothing needs changing, the usual case: a Go report writes every
+// newline and quote as a reference, and a copy of tens of megabytes per
+// upload would be for nothing.
 func sanitize(data []byte) []byte {
-	if !utf8.Valid(data) {
-		data = bytes.ToValidUTF8(data, []byte("\uFFFD"))
+	var out []byte // nil until something changes
+	last := 0      // data[last:] is not yet in out
+	replace := func(i, n int, with string) {
+		if out == nil {
+			out = make([]byte, 0, len(data))
+		}
+		out = append(append(out, data[last:i]...), with...)
+		last = i + n
 	}
-	copied := false
-	for i, b := range data {
-		// The forbidden ASCII controls; none can be part of a multi-byte
-		// UTF-8 sequence, so replacing the byte is safe.
-		if b < 0x20 && b != '\t' && b != '\n' && b != '\r' {
-			if !copied {
-				data = bytes.Clone(data)
-				copied = true
+	for i := 0; i < len(data); {
+		switch b := data[i]; {
+		case b == '&':
+			n, allowed := charRef(data[i:])
+			if n > 0 && !allowed {
+				replace(i, n, " ")
 			}
-			data[i] = ' '
+			i += max(n, 1)
+		case b < utf8.RuneSelf:
+			if !xmlChar(rune(b)) {
+				replace(i, 1, " ")
+			}
+			i++
+		default:
+			r, n := utf8.DecodeRune(data[i:])
+			switch {
+			case r == utf8.RuneError && n == 1:
+				replace(i, 1, "\uFFFD")
+			case !xmlChar(r):
+				replace(i, n, " ")
+			}
+			i += n
 		}
 	}
-	if !bytes.Contains(data, []byte("&#")) {
+	if out == nil {
 		return data
 	}
-	return charRefRe.ReplaceAllFunc(data, func(ref []byte) []byte {
-		m := charRefRe.FindSubmatch(ref)
-		var n uint64
-		var err error
-		if len(m[1]) > 0 {
-			n, err = strconv.ParseUint(string(m[1]), 16, 32)
-		} else {
-			n, err = strconv.ParseUint(string(m[2]), 10, 32)
+	return append(out, data[last:]...)
+}
+
+// maxRefDigits bounds a character reference's digits: ten reach far past
+// the last code point in either base, and no more need reading.
+const maxRefDigits = 10
+
+// charRef reads the numeric character reference ref starts with, "&#…;" or
+// "&#x…;": its length, and whether XML allows the character it names. The
+// length is 0 when ref starts with none — an entity, or a malformed
+// reference, which the decoder then judges.
+func charRef(ref []byte) (n int, allowed bool) {
+	if len(ref) < 4 || ref[1] != '#' {
+		return 0, false
+	}
+	i, base := 2, uint64(10)
+	if ref[2] == 'x' {
+		i, base = 3, 16
+	}
+	start := i
+	var v uint64
+	for ; i < len(ref) && ref[i] != ';'; i++ {
+		d := digit(ref[i])
+		if d >= base || i-start == maxRefDigits {
+			return 0, false
 		}
-		// A number past the last code point is no character at all; the
-		// bound also keeps the conversion to rune from wrapping.
-		if err == nil && n <= utf8.MaxRune && xmlChar(rune(n)) {
-			return ref
-		}
-		return []byte(" ")
-	})
+		v = v*base + d
+	}
+	if i == start || i == len(ref) {
+		return 0, false
+	}
+	// The bound comes first, so the conversion to rune cannot wrap.
+	return i + 1, v <= utf8.MaxRune && xmlChar(rune(v))
+}
+
+// digit is b's value as a hexadecimal digit, or 16 when it is none.
+func digit(b byte) uint64 {
+	switch {
+	case '0' <= b && b <= '9':
+		return uint64(b - '0')
+	case 'a' <= b && b <= 'f':
+		return uint64(b-'a') + 10
+	case 'A' <= b && b <= 'F':
+		return uint64(b-'A') + 10
+	}
+	return 16
 }
 
 // xmlChar reports whether XML 1.0 allows r in a document.

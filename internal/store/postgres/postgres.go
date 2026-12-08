@@ -1353,10 +1353,6 @@ const keptOnDefault = `(test_runs.pr_id = '' AND test_runs.branch = (SELECT defa
 
 func (s *Store) ReplaceTestRun(ctx context.Context, run *store.TestRun, cases []store.TestCase) error {
 	run.Count(cases)
-	meta, err := marshalUploadMeta(run.Meta)
-	if err != nil {
-		return err
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -1367,34 +1363,43 @@ func (s *Store) ReplaceTestRun(ctx context.Context, run *store.TestRun, cases []
 	// part replace its cases one after the other: the last to commit wins
 	// whole, never a mix.
 	err = tx.QueryRow(ctx, `
-		INSERT INTO test_runs (repo_id, commit_sha, branch, pr_id, part, cases, failed, skipped, meta)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO test_runs (repo_id, commit_sha, branch, pr_id, part, cases, failed, skipped)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (repo_id, commit_sha, part) DO UPDATE SET
 			branch = CASE WHEN `+keptOnDefault+` THEN test_runs.branch ELSE EXCLUDED.branch END,
 			pr_id = CASE WHEN `+keptOnDefault+` THEN test_runs.pr_id ELSE EXCLUDED.pr_id END,
 			cases = EXCLUDED.cases, failed = EXCLUDED.failed, skipped = EXCLUDED.skipped,
-			meta = EXCLUDED.meta, updated_at = now()
-		RETURNING id, branch, pr_id, created_at, updated_at`,
-		run.RepoID, run.CommitSHA, run.Branch, run.PRID, run.Part, run.Cases, run.Failed, run.Skipped, meta,
-	).Scan(&run.ID, &run.Branch, &run.PRID, &run.CreatedAt, &run.UpdatedAt)
+			updated_at = now()
+		RETURNING id, branch, pr_id, updated_at`,
+		run.RepoID, run.CommitSHA, run.Branch, run.PRID, run.Part, run.Cases, run.Failed, run.Skipped,
+	).Scan(&run.ID, &run.Branch, &run.PRID, &run.UpdatedAt)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM test_cases WHERE run_id = $1`, run.ID); err != nil {
 		return err
 	}
-	rowsIn := make([][]any, 0, len(cases))
-	for _, c := range cases {
-		rowsIn = append(rowsIn, []any{run.ID, c.Suite, c.Name, c.Duration.Microseconds(), string(c.Outcome), c.Message})
-	}
-	if len(rowsIn) > 0 {
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"test_cases"},
-			[]string{"run_id", "suite", "name", "duration_us", "outcome", "message"},
-			pgx.CopyFromRows(rowsIn)); err != nil {
-			return err
-		}
+	// Rows are encoded as the COPY goes, not built up front: an upload may
+	// carry a hundred thousand cases.
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"test_cases"},
+		[]string{"run_id", "suite", "name", "duration_us", "outcome", "message"},
+		pgx.CopyFromSlice(len(cases), func(i int) ([]any, error) {
+			c := cases[i]
+			return []any{run.ID, c.Suite, c.Name, c.Duration.Microseconds(), string(c.Outcome), c.Message}, nil
+		})); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (s *Store) CommitTestParts(ctx context.Context, repoID int64, commitSHA string) ([]string, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT part FROM test_runs WHERE repo_id = $1 AND commit_sha = $2`,
+		repoID, commitSHA)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.AppendRows([]string(nil), rows, pgx.RowTo[string])
 }
 
 func (s *Store) SlowestTests(ctx context.Context, repoID int64, branch string, limit int) (*store.TestSnapshot, error) {
@@ -1413,20 +1418,12 @@ func (s *Store) SlowestTests(ctx context.Context, repoID int64, branch string, l
 	}
 	snap := &store.TestSnapshot{}
 	var (
-		runIDs                 []int64
-		id                     int64
-		cases, failed, skipped int
-		updatedAt              time.Time
+		runIDs []int64
+		run    store.TestRun
 	)
-	_, err = pgx.ForEachRow(rows, []any{&id, &snap.CommitSHA, &cases, &failed, &skipped, &updatedAt}, func() error {
-		runIDs = append(runIDs, id)
-		snap.Parts++
-		snap.Total += cases
-		snap.Failed += failed
-		snap.Skipped += skipped
-		if updatedAt.After(snap.UploadedAt) {
-			snap.UploadedAt = updatedAt
-		}
+	_, err = pgx.ForEachRow(rows, []any{&run.ID, &snap.CommitSHA, &run.Cases, &run.Failed, &run.Skipped, &run.UpdatedAt}, func() error {
+		runIDs = append(runIDs, run.ID)
+		snap.Add(&run)
 		return nil
 	})
 	if err != nil {
@@ -1435,12 +1432,22 @@ func (s *Store) SlowestTests(ctx context.Context, repoID int64, branch string, l
 	if len(runIDs) == 0 {
 		return nil, store.ErrNotFound
 	}
-	// COLLATE "C" breaks duration ties in byte order, whatever the
-	// database's collation, as the in-memory store does.
+	// Each part's slowest come from its own index range, (run_id,
+	// duration_us DESC), and only those are merged: ordering all of a
+	// commit's cases by duration would read every one of them, up to a
+	// hundred thousand a part, on every view of the page. COLLATE "C"
+	// breaks duration ties in byte order, whatever the database's
+	// collation, as the in-memory store does.
 	rows, err = s.pool.Query(ctx, `
-		SELECT suite, name, duration_us, outcome, message FROM test_cases
-		WHERE run_id = ANY($1)
-		ORDER BY duration_us DESC, suite COLLATE "C", name COLLATE "C"
+		SELECT c.suite, c.name, c.duration_us, c.outcome, c.message
+		FROM unnest($1::bigint[]) AS r(id)
+		CROSS JOIN LATERAL (
+			SELECT suite, name, duration_us, outcome, message FROM test_cases
+			WHERE run_id = r.id
+			ORDER BY duration_us DESC, suite COLLATE "C", name COLLATE "C"
+			LIMIT $2
+		) c
+		ORDER BY c.duration_us DESC, c.suite COLLATE "C", c.name COLLATE "C"
 		LIMIT $2`,
 		runIDs, limitArg(limit))
 	if err != nil {

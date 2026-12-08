@@ -1115,9 +1115,9 @@ func (s *Store) ReplaceTestRun(_ context.Context, run *store.TestRun, cases []st
 	})
 	if prev == nil {
 		s.testSeq++
-		stored.ID, stored.CreatedAt = s.testSeq, now
+		stored.ID = s.testSeq
 	} else {
-		stored.ID, stored.CreatedAt = prev.ID, prev.CreatedAt
+		stored.ID = prev.ID
 		if prev.PRID == "" && s.isDefaultBranchLocked(run.RepoID, prev.Branch) {
 			stored.Branch, stored.PRID = prev.Branch, prev.PRID
 		}
@@ -1127,6 +1127,18 @@ func (s *Store) ReplaceTestRun(_ context.Context, run *store.TestRun, cases []st
 	s.testCases[stored.ID] = kept
 	*run = stored
 	return nil
+}
+
+func (s *Store) CommitTestParts(_ context.Context, repoID int64, commitSHA string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, r := range s.testRuns {
+		if r.RepoID == repoID && r.CommitSHA == commitSHA {
+			out = append(out, r.Part)
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) SlowestTests(_ context.Context, repoID int64, branch string, limit int) (*store.TestSnapshot, error) {
@@ -1149,13 +1161,7 @@ func (s *Store) SlowestTests(_ context.Context, repoID int64, branch string, lim
 		if r.RepoID != repoID || r.CommitSHA != latest.CommitSHA {
 			continue
 		}
-		snap.Parts++
-		snap.Total += r.Cases
-		snap.Failed += r.Failed
-		snap.Skipped += r.Skipped
-		if r.UpdatedAt.After(snap.UploadedAt) {
-			snap.UploadedAt = r.UpdatedAt
-		}
+		snap.Add(r)
 		cases = append(cases, s.testCases[r.ID]...)
 	}
 	slices.SortFunc(cases, func(a, b store.TestCase) int {

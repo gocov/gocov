@@ -4,5 +4,3 @@
 .SlowestTestsTable__test { width: 100%; max-width: 0; }
 .SlowestTestsTable__name,
 .SlowestTestsTable__suite { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.SlowestTestsTable__suite { color: var(--muted); font-size: var(--font-sm); }
-.SlowestTestsTable__time { font-variant-numeric: tabular-nums; }

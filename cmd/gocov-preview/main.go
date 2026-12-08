@@ -256,7 +256,7 @@ func main() {
 		testCase(api, "TestRoutesRequireAuth", 1150*time.Millisecond, store.TestPassed),
 	}
 	for part, cases := range map[string][]store.TestCase{"unit": unitCases, "integration": intCases} {
-		run := &store.TestRun{RepoID: repo.ID, CommitSHA: srcUpload.CommitSHA, Branch: "main", Part: part, Meta: srcUpload.Meta}
+		run := &store.TestRun{RepoID: repo.ID, CommitSHA: srcUpload.CommitSHA, Branch: "main", Part: part}
 		if err := st.ReplaceTestRun(ctx, run, cases); err != nil {
 			log.Fatal(err)
 		}

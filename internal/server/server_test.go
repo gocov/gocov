@@ -125,7 +125,13 @@ func doUploadFiles(t *testing.T, f *fixture, token string, fields map[string]str
 }
 
 func postUpload(f *fixture, token string, body *bytes.Buffer, contentType string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", body)
+	return postMultipart(f, "/api/v1/upload", token, body, contentType)
+}
+
+// postMultipart posts a multipart body to one of the CI endpoints, with
+// token as its bearer when there is one.
+func postMultipart(f *fixture, path, token string, body *bytes.Buffer, contentType string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, body)
 	req.Header.Set("Content-Type", contentType)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)

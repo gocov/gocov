@@ -91,8 +91,9 @@ uploads to that repo wait for the next hour; token and OIDC uploads are never af
 Returns `201` with `{commit, branch, part, cases, failed, skipped}` — `branch` as stored, which stays the default
 branch for a commit it built — and `repo_created` when a workspace token registered the repo. A file that is not
 JUnit XML, or a request with no test cases at all, is a `422` naming the file; more than 100,000 test cases is a
-`413`. A fork PR's run may upload test results once per `(run_id, run_attempt, part)`, apart from its coverage
-upload. See [Slowest tests](test-results.md).
+`413`. A new part for a commit that already has test results for 50 parts is a `400`; re-uploading one of its parts
+is always allowed. A fork PR's run may upload test results once per `(run_id, run_attempt, part)`, apart from its
+coverage upload. See [Slowest tests](test-results.md).
 
 ## Reading a report
 

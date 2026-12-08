@@ -57,7 +57,9 @@ tests, failures and skips. With **All branches** selected it is the default bran
 
 When a commit's tests run in several jobs, give each upload the same `-part` as its coverage (or any name): every part
 of the commit is listed together, and the heading says how many there are. Uploading a part again — a CI retry —
-replaces that part's results rather than adding to them. See [Parts](parts.md) for how names are normalized.
+replaces that part's results rather than adding to them. A commit takes test results for up to 50 parts, as it does
+coverage, so keep part names stable across runs: a name that changes with every job (a job id) runs out of room.
+See [Parts](parts.md) for how names are normalized.
 
 ```sh
 gocov upload-tests -part backend  backend-junit.xml

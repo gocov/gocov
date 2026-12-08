@@ -36,15 +36,22 @@ func TestMain(m *testing.M) {
 // requires 90% total coverage.
 func newGatedServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	srv, _, _ := newLiveServer(t, store.Gate{MinCoverage: new(90.0)})
+	return srv
+}
+
+// newLiveServer is a live server over an in-memory store tracking
+// acme/widgets (token "tok") under gate.
+func newLiveServer(t *testing.T, gate store.Gate) (*httptest.Server, *storemem.Store, *store.Repo) {
+	t.Helper()
 	st := storemem.New()
-	repo := &store.Repo{Slug: "acme/widgets", Token: "tok", DefaultBranch: "main", Forge: "bitbucket",
-		Gate: store.Gate{MinCoverage: new(90.0)}}
+	repo := &store.Repo{Slug: "acme/widgets", Token: "tok", DefaultBranch: "main", Forge: "bitbucket", Gate: gate}
 	if err := st.CreateRepo(t.Context(), repo); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(server.New(server.Config{Store: st, Blobs: blobmem.New(), BaseURL: "http://example"}))
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, st, repo
 }
 
 // TestUploadExitStatus pins the exit status a CI wrapper reads. Under
