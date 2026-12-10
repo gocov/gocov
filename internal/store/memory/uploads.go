@@ -57,18 +57,33 @@ func copyUpload(u *store.Upload) *store.Upload {
 }
 
 func (s *Store) ListUploads(_ context.Context, repoID int64, offset, limit int) ([]*store.Upload, error) {
+	if err := refuseOffset(offset); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.newestUploads(offset, limit, func(u *store.Upload) bool { return u.RepoID == repoID }), nil
 }
 
 func (s *Store) ListBranchUploads(_ context.Context, repoID int64, branch string, offset, limit int) ([]*store.Upload, error) {
-	if err := refuse(branch); err != nil {
+	if err := cmp.Or(refuse(branch), refuseOffset(offset)); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.newestUploads(offset, limit, func(u *store.Upload) bool { return u.RepoID == repoID && u.Branch == branch }), nil
+}
+
+// refuseOffset fails a listing asked to start before its first row, as
+// Postgres fails the query (OFFSET must not be negative). An offset
+// computed from a request is negative when the arithmetic wrapped, and
+// without this the caller's tests would see a panic, or a page, where
+// production sees an error.
+func refuseOffset(offset int) error {
+	if offset < 0 {
+		return fmt.Errorf("memory: offset %d is negative", offset)
+	}
+	return nil
 }
 
 func (s *Store) RecentBranches(_ context.Context, repoID int64, scan int) ([]string, error) {

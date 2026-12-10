@@ -12,10 +12,10 @@ anything they don't cover.
 | `profile`     | file: the coverage profile, when there is one. Several files of one format go in repeated `profiles` fields instead (up to 100, the request up to 64 MB) and are merged into the upload's one report |
 | `repo`        | optional; must match the token's repo                                                                                                                                                                                                                           |
 | `commit`      | required commit SHA                                                                                                                                                                                                                                             |
-| `branch`      | defaults to the repo's default branch                                                                                                                                                                                                                           |
-| `pr_id`       | optional pull request id                                                                                                                                                                                                                                        |
+| `branch`      | defaults to the repo's default branch. At most 1024 bytes                                                                                                                                                                                                       |
+| `pr_id`       | optional pull request id. At most 64 bytes                                                                                                                                                                                                                      |
 | `format`      | `go`, `lcov`, `jacoco`, `cobertura`, `clover`, `simplecov`, `opencover` or `xccov`; omitted → detected from content                                                                                                                                            |
-| `path_prefix` | maps profile paths to repo paths for diff coverage, e.g. the Go module path (the CLI fills it from go.mod) or the checkout directory of an OpenCover or xccov report (the CLI fills it from git)                                                                 |
+| `path_prefix` | maps profile paths to repo paths for diff coverage, e.g. the Go module path (the CLI fills it from go.mod) or the checkout directory of an OpenCover or xccov report (the CLI fills it from git). At most 4096 bytes                                             |
 | `part`        | optional; names one slice of the commit's coverage (`backend`, `frontend`, `e2e`, …) uploaded from a separate CI job. Normalized to a lowercase slug (`[a-z0-9._-]`, ≤64); omitted or blank → `default`. Re-uploading a part replaces it. See [Parts](parts.md) |
 | `ignore`      | optional, repeatable; a glob pattern (or a comma/newline-separated list) for files to leave out of this upload, applied on top of the repo's own patterns. At most 100 patterns of 200 characters; an invalid one is a `400`. See [Ignoring files](ignoring-files.md)                |
 
@@ -35,6 +35,8 @@ its gate, `false` when it passed or the repository has no gate. `gate` is the sa
 `gate`; there, a verdict that starts with `failed` is a failed gate.
 
 A part whose value is not text, one with a NUL byte or with bytes that are not UTF-8, is a `400` that names the part.
+So is a `branch`, `pr_id` or `path_prefix` longer than its limit, which counts the bytes of its UTF-8 text, not its
+characters.
 
 Uploads are refused with `422` when the ignore patterns, matched against this report's file paths, would cost more
 work than one upload is allowed (`ignore patterns are too costly to match against this report's file paths`): use

@@ -190,6 +190,34 @@ func TestAPIRepoSettingsValidation(t *testing.T) {
 	}
 }
 
+// The base branch is the branch of every upload that names none, so it has
+// the limit an upload's branch has (store.MaxBranchLen), in bytes: a longer
+// one is refused with a message for the form, and one of exactly that
+// length is saved.
+func TestAPIRepoSettingsBranchLength(t *testing.T) {
+	f, sess := newWorkspaceFixture(t, true)
+	const path = "/api/ui/repo-settings/save/bitbucket/acme/widgets"
+	for name, branch := range map[string]string{
+		"one byte over":      strings.Repeat("b", store.MaxBranchLen+1),
+		"over only in bytes": strings.Repeat("é", store.MaxBranchLen/2+1),
+	} {
+		rec := postJSON(t, f, path, repoSettingsInput{DefaultBranch: branch}, sess)
+		if want := fmt.Sprintf("Base branch cannot be longer than %d bytes.", store.MaxBranchLen); rec.Code != http.StatusUnprocessableEntity ||
+			decodeJSON[map[string]string](t, rec)["error"] != want {
+			t.Errorf("%s: status = %d, body = %s; want 422 %q", name, rec.Code, rec.Body, want)
+		}
+	}
+	if repo, _ := f.store.RepoBySlug(t.Context(), "bitbucket", "acme/widgets"); repo.DefaultBranch != "main" {
+		t.Errorf("a refused save changed the repo's branch to one of %d bytes", len(repo.DefaultBranch))
+	}
+
+	longest := strings.Repeat("b", store.MaxBranchLen)
+	wantStatus(t, postJSON(t, f, path, repoSettingsInput{DefaultBranch: longest}, sess), "the longest branch", http.StatusOK)
+	if repo, _ := f.store.RepoBySlug(t.Context(), "bitbucket", "acme/widgets"); repo.DefaultBranch != longest {
+		t.Errorf("the longest branch was not saved: %d bytes", len(repo.DefaultBranch))
+	}
+}
+
 func TestAPIRepoSettingsAccess(t *testing.T) {
 	f, sess := newWorkspaceFixture(t, true)
 	if rec := get(f, "/api/ui/repo-settings/bitbucket/acme/widgets"); rec.Code != http.StatusUnauthorized {

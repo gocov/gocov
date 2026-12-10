@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -322,6 +323,13 @@ func (s *Server) handleAPIWorkspaceSettings(w http.ResponseWriter, r *http.Reque
 	branch := strings.TrimSpace(in.DefaultBranch)
 	if branch == "" {
 		invalid(w, "Default branch cannot be empty.")
+		return
+	}
+	// A repo registered under the workspace may inherit this branch, and
+	// its uploads that name none are stored under it: the store keeps none
+	// longer.
+	if len(branch) > store.MaxBranchLen {
+		invalid(w, fmt.Sprintf("Default branch cannot be longer than %d bytes.", store.MaxBranchLen))
 		return
 	}
 	gate, errLabel := validGate(in.Gate.gate())

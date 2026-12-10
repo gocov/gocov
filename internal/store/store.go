@@ -155,6 +155,15 @@ func (r *Repo) ReportsPublic() bool {
 	return r.Visibility == VisibilityPublic && !r.PublicReportsDisabled
 }
 
+// MaxBranchLen is the longest branch name, in bytes, that a store is sure
+// to keep. Uploads, commit reports and test runs are indexed by branch,
+// and Postgres bounds an index row at about 2.7 KB: a longer name fails
+// the write unless it happens to compress. A handler that keeps a branch
+// a request names (an upload's, a settings form's default) refuses one
+// past this; it is four times what GitHub lets a ref be (255 bytes), so
+// no build's branch comes near it. Looking a longer one up is harmless.
+const MaxBranchLen = 1024
+
 // Upload is one coverage report for a commit.
 type Upload struct {
 	ID           int64
@@ -596,7 +605,8 @@ type Store interface {
 	CreateUpload(ctx context.Context, u *Upload, files []*UploadFile) error
 	Upload(ctx context.Context, id int64) (*Upload, error)
 	// ListUploads returns uploads newest first, skipping the newest offset
-	// of them; limit <= 0 means all the rest.
+	// of them; limit <= 0 means all the rest. An offset past the oldest
+	// upload is an empty list, and a negative one is an error.
 	ListUploads(ctx context.Context, repoID int64, offset, limit int) ([]*Upload, error)
 	// ListBranchUploads is ListUploads restricted to one branch.
 	ListBranchUploads(ctx context.Context, repoID int64, branch string, offset, limit int) ([]*Upload, error)

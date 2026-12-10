@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -448,6 +449,34 @@ func TestAPIWorkspaceSettingsValidation(t *testing.T) {
 	}
 	if ws, _ := f.store.WorkspaceByPrefix(t.Context(), "bitbucket", "acme"); ws.DefaultBranch != "main" {
 		t.Errorf("a refused save changed the workspace: %+v", ws)
+	}
+}
+
+// A workspace's default branch becomes its repos', and so the branch of
+// their uploads that name none: it has the limit an upload's branch has
+// (store.MaxBranchLen), in bytes. A longer one is refused with a message
+// for the form, and one of exactly that length is saved.
+func TestAPIWorkspaceSettingsBranchLength(t *testing.T) {
+	f, sess := newWorkspaceFixture(t, false)
+	const path = "/api/ui/workspace-settings/save/bitbucket/acme"
+	for name, branch := range map[string]string{
+		"one byte over":      strings.Repeat("b", store.MaxBranchLen+1),
+		"over only in bytes": strings.Repeat("é", store.MaxBranchLen/2+1),
+	} {
+		rec := postJSON(t, f, path, workspaceSettingsInput{DefaultBranch: branch}, sess)
+		if want := fmt.Sprintf("Default branch cannot be longer than %d bytes.", store.MaxBranchLen); rec.Code != http.StatusUnprocessableEntity ||
+			decodeJSON[map[string]string](t, rec)["error"] != want {
+			t.Errorf("%s: status = %d, body = %s; want 422 %q", name, rec.Code, rec.Body, want)
+		}
+	}
+	if ws, _ := f.store.WorkspaceByPrefix(t.Context(), "bitbucket", "acme"); ws.DefaultBranch != "main" {
+		t.Errorf("a refused save changed the workspace's branch to one of %d bytes", len(ws.DefaultBranch))
+	}
+
+	longest := strings.Repeat("b", store.MaxBranchLen)
+	wantStatus(t, postJSON(t, f, path, workspaceSettingsInput{DefaultBranch: longest}, sess), "the longest branch", http.StatusOK)
+	if ws, _ := f.store.WorkspaceByPrefix(t.Context(), "bitbucket", "acme"); ws.DefaultBranch != longest {
+		t.Errorf("the longest branch was not saved: %d bytes", len(ws.DefaultBranch))
 	}
 }
 
