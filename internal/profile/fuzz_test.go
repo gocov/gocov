@@ -3,6 +3,7 @@ package profile
 import (
 	"bytes"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gocov/gocov/internal/text"
@@ -11,8 +12,10 @@ import (
 // A report is whatever a CI job posts, and a fork's pull request can post
 // one without a token, so every parser reads untrusted bytes. FuzzParsers
 // gives all of them the same input, whatever format it resembles: none may
-// panic, and a report one of them accepts has to come out as a profile the
-// rest of the pipeline can store, count and merge.
+// panic, a report one of them accepts has to come out as a profile the
+// rest of the pipeline can store, count and merge, and one it refuses is
+// refused in an error of at most maxErrorLen bytes, however much of the
+// report there is to repeat.
 //
 //	go test ./internal/profile -run '^$' -fuzz FuzzParsers -fuzztime 1m -fuzzminimizetime 1x
 //
@@ -40,6 +43,11 @@ func FuzzParsers(f *testing.F) {
 			f.Add([]byte(report(pathOfLen(MaxPathLen + 1))))
 		}
 	}
+	// Text as long as the longest error, where an error repeats it: whole,
+	// it would make the error longer than that.
+	for _, tc := range longTextReports {
+		f.Add([]byte(tc.report(strings.Repeat("a", maxErrorLen))))
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if name := Detect(data); name != "" {
 			if _, ok := Lookup(name); !ok {
@@ -50,8 +58,9 @@ func FuzzParsers(f *testing.F) {
 			p, err := format.Parser.Parse(bytes.NewReader(data))
 			if err != nil {
 				if p != nil {
-					t.Fatalf("%s: a profile came back with the error %v", format.Name, err)
+					t.Fatalf("%s: a profile came back with the error %.200v", format.Name, err)
 				}
+				checkError(t, format.Name, err)
 				continue
 			}
 			checkProfile(t, format.Name, p)
@@ -66,6 +75,7 @@ func FuzzParsers(f *testing.F) {
 			}
 			paths, err := format.Paths(bytes.NewReader(data))
 			if err != nil {
+				checkError(t, format.Name+" paths", err)
 				continue
 			}
 			for _, file := range p.Files {
@@ -75,6 +85,15 @@ func FuzzParsers(f *testing.F) {
 			}
 		}
 	})
+}
+
+// checkError holds a parser's error to the size it promises whoever is
+// sent it.
+func checkError(t *testing.T, what string, err error) {
+	t.Helper()
+	if n := len(err.Error()); n > maxErrorLen {
+		t.Errorf("%s: an error of %d bytes, where the longest is %d: %.200v", what, n, maxErrorLen, err)
+	}
 }
 
 // checkProfile holds a profile to what the model promises whoever reads

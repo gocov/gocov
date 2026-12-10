@@ -46,7 +46,7 @@ type cloverLine struct {
 func (CloverParser) Parse(r io.Reader) (*Profile, error) {
 	var report cloverCoverage
 	if err := xml.NewDecoder(r).Decode(&report); err != nil {
-		return nil, fmt.Errorf("clover: %w", err)
+		return nil, decodeError("clover", err)
 	}
 
 	all := report.Project.Files
@@ -73,10 +73,10 @@ func (CloverParser) Parse(r io.Reader) (*Profile, error) {
 				continue
 			}
 			if l.Num <= 0 || l.Num > maxLineNumber {
-				return nil, fmt.Errorf("clover: malformed line number %d in %s", l.Num, path)
+				return nil, fmt.Errorf("clover: malformed line number %d in %s", l.Num, quote(path))
 			}
 			if l.Count < 0 {
-				return nil, fmt.Errorf("clover: negative hit count in %s line %d", path, l.Num)
+				return nil, fmt.Errorf("clover: negative hit count in %s line %d", quote(path), l.Num)
 			}
 			lines[l.Num] = addHits(lines[l.Num], l.Count)
 		}

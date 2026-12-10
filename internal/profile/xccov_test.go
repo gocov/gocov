@@ -80,7 +80,7 @@ func TestXccovParserParse(t *testing.T) {
 		{
 			name:    "file value not an array",
 			input:   `{"a.swift":{"line":1}}`,
-			wantErr: "file a.swift",
+			wantErr: `file "a.swift"`,
 		},
 		{
 			name:    "no executable lines",

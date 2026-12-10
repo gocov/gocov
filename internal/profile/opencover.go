@@ -70,7 +70,7 @@ const maxOpenCoverLineMarks = 4_000_000
 func (OpenCoverParser) Parse(r io.Reader) (*Profile, error) {
 	var report openCoverSession
 	if err := xml.NewDecoder(r).Decode(&report); err != nil {
-		return nil, fmt.Errorf("opencover: %w", err)
+		return nil, decodeError("opencover", err)
 	}
 
 	files := map[string]map[int]int{} // path -> line -> summed hits
@@ -95,10 +95,10 @@ func (OpenCoverParser) Parse(r io.Reader) (*Profile, error) {
 					}
 					end := max(sp.EL, sp.SL) // some writers leave el unset on one-line points
 					if sp.SL <= 0 || end > maxLineNumber {
-						return nil, fmt.Errorf("opencover: malformed line range %d-%d in %s", sp.SL, sp.EL, path)
+						return nil, fmt.Errorf("opencover: malformed line range %d-%d in %s", sp.SL, sp.EL, quote(path))
 					}
 					if sp.VC < 0 {
-						return nil, fmt.Errorf("opencover: negative visit count in %s line %d", path, sp.SL)
+						return nil, fmt.Errorf("opencover: negative visit count in %s line %d", quote(path), sp.SL)
 					}
 					marks += end - sp.SL + 1
 					if marks > maxOpenCoverLineMarks {
@@ -132,7 +132,7 @@ func openCoverPaths(r io.Reader) ([]string, error) {
 			return paths, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("opencover: %w", err)
+			return nil, decodeError("opencover", err)
 		}
 		el, ok := tok.(xml.StartElement)
 		if !ok || el.Name.Local != "File" {

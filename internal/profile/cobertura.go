@@ -38,7 +38,7 @@ type coberturaLine struct {
 func (CoberturaParser) Parse(r io.Reader) (*Profile, error) {
 	var report coberturaCoverage
 	if err := xml.NewDecoder(r).Decode(&report); err != nil {
-		return nil, fmt.Errorf("cobertura: %w", err)
+		return nil, decodeError("cobertura", err)
 	}
 
 	files := map[string]map[int]int{} // path -> line -> summed hits
@@ -56,10 +56,10 @@ func (CoberturaParser) Parse(r io.Reader) (*Profile, error) {
 			}
 			for _, l := range cls.Lines {
 				if l.Number <= 0 || l.Number > maxLineNumber {
-					return nil, fmt.Errorf("cobertura: malformed line number %d in %s", l.Number, path)
+					return nil, fmt.Errorf("cobertura: malformed line number %d in %s", l.Number, quote(path))
 				}
 				if l.Hits < 0 {
-					return nil, fmt.Errorf("cobertura: negative hit count in %s line %d", path, l.Number)
+					return nil, fmt.Errorf("cobertura: negative hit count in %s line %d", quote(path), l.Number)
 				}
 				lines[l.Number] = addHits(lines[l.Number], l.Hits)
 			}

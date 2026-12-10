@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/gocov/gocov/internal/text"
@@ -69,6 +70,11 @@ func Percent(covered, total int64) float64 {
 // Parser turns a raw coverage report into the normalized model.
 // There is one implementation per format: go, lcov, jacoco, cobertura,
 // clover, simplecov, opencover and xccov.
+//
+// A report is whatever its sender chose, megabytes of it, and the error
+// that refuses one is sent back and logged. So an error repeats the
+// report only through quote and decodeError, which keep it from growing
+// with what it repeats.
 type Parser interface {
 	Parse(r io.Reader) (*Profile, error)
 }
@@ -155,11 +161,43 @@ func checkPath(p string) error {
 	case len(p) > MaxPathLen:
 		// Its start is enough to find the file by, and the path may be
 		// megabytes long.
-		return fmt.Errorf("file path too long: want at most %d bytes, got %d (it starts %.64q)", MaxPathLen, len(p), p)
+		return fmt.Errorf("file path too long: want at most %d bytes, got %d (it starts %s)", MaxPathLen, len(p), quote(p))
 	case p == "" || !text.Storable(p):
-		return fmt.Errorf("malformed file path %q", p)
+		return fmt.Errorf("malformed file path %s", quote(p))
 	}
 	return nil
+}
+
+// excerptLen is how many characters an error repeats of text that is
+// longer than any path: enough to find it in the report by.
+const excerptLen = 64
+
+// quote is how an error repeats text of the report it refuses: a path, a
+// line, a number that is none. The text is quoted as %q quotes it, so the
+// error holds no NUL byte and nothing that is not UTF-8 for it, and is
+// whole while it is no longer than a path may be (MaxPathLen): a path a
+// report can have is named in full. Of longer text there is only the
+// start, and an ellipsis after the closing quote.
+func quote(s string) string {
+	if len(s) <= MaxPathLen {
+		return strconv.Quote(s)
+	}
+	return fmt.Sprintf("%.*q…", excerptLen, s)
+}
+
+// decodeError is a parser's error for a report its XML or JSON decoder
+// could not read: the decoder's own, after what was being read. A decoder
+// repeats the report too — the name of an element it did not expect, an
+// attribute that is no number, the keys on the way to a value — so its
+// message is held to the lengths quote keeps. Only to those: it is the
+// decoder's wording and is not quoted, so what it repeats is there as the
+// report had it. A message cut short stands in for the error it came from,
+// which is then no longer wrapped.
+func decodeError(what string, err error) error {
+	if msg := err.Error(); len(msg) > MaxPathLen {
+		return fmt.Errorf("%s: %.*s…", what, excerptLen, msg)
+	}
+	return fmt.Errorf("%s: %w", what, err)
 }
 
 // addHits sums two hit counts without wrapping. A report merged from many

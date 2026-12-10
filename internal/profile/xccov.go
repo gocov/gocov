@@ -54,7 +54,7 @@ func walkXccov(r io.Reader, fn func(path string, dec *json.Decoder) error) error
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
-			return fmt.Errorf("xccov: %w", err)
+			return decodeError("xccov", err)
 		}
 		key, _ := tok.(string)
 		if isXccovReportKey(key) {
@@ -65,7 +65,7 @@ func walkXccov(r io.Reader, fn func(path string, dec *json.Decoder) error) error
 		}
 	}
 	if _, err := dec.Token(); err != nil {
-		return fmt.Errorf("xccov: %w", err)
+		return decodeError("xccov", err)
 	}
 	return nil
 }
@@ -78,7 +78,7 @@ func (XccovParser) Parse(r io.Reader) (*Profile, error) {
 		// previous file's executionCount on entries that omit it.
 		var entries []xccovLine
 		if err := dec.Decode(&entries); err != nil {
-			return fmt.Errorf("xccov: file %s: %w", path, err)
+			return decodeError("xccov: file "+quote(path), err)
 		}
 		lines := files[path]
 		if lines == nil {
@@ -90,10 +90,10 @@ func (XccovParser) Parse(r io.Reader) (*Profile, error) {
 				continue
 			}
 			if e.Line <= 0 || e.Line > maxLineNumber {
-				return fmt.Errorf("xccov: malformed line number %d in %s", e.Line, path)
+				return fmt.Errorf("xccov: malformed line number %d in %s", e.Line, quote(path))
 			}
 			if e.ExecutionCount < 0 {
-				return fmt.Errorf("xccov: negative execution count in %s line %d", path, e.Line)
+				return fmt.Errorf("xccov: negative execution count in %s line %d", quote(path), e.Line)
 			}
 			lines[e.Line] = addHits(lines[e.Line], e.ExecutionCount)
 		}
@@ -112,7 +112,7 @@ func xccovPaths(r io.Reader) ([]string, error) {
 	err := walkXccov(r, func(path string, dec *json.Decoder) error {
 		var skip json.RawMessage
 		if err := dec.Decode(&skip); err != nil {
-			return fmt.Errorf("xccov: %w", err)
+			return decodeError("xccov", err)
 		}
 		paths = append(paths, path)
 		return nil
