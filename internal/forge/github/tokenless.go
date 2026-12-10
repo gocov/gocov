@@ -19,9 +19,7 @@ import (
 	"github.com/gocov/gocov/internal/rest"
 )
 
-// reject is a definitive verdict: GitHub was reached and the claim did not
-// hold up. The reason goes to the uploader — the spec forbids silent
-// rejection.
+// reject builds the definitive verdict, a *forge.ClaimRejectedError.
 func reject(format string, args ...any) error {
 	return &forge.ClaimRejectedError{Reason: fmt.Sprintf(format, args...)}
 }

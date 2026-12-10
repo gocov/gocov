@@ -71,9 +71,8 @@ type Grant struct {
 // pull request PRNumber at HeadSHA from the fork HeadRepo". RepoSlug is the
 // upstream repo the upload targets, HeadRepo the fork the PR head lives on,
 // and HeadSHA the PR head commit — never a throwaway merge commit. The
-// forge whose CI issued the run verifies the claim; it lives here, not
-// with that forge's client, so that the code passing a claim along names
-// no concrete forge package.
+// forge whose CI issued the run verifies the claim; the type lives here so
+// that the code passing a claim along imports no forge implementation.
 type RunClaim struct {
 	RepoSlug   string
 	RunID      int64

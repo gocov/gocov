@@ -11,7 +11,6 @@ import (
 	"github.com/gocov/gocov/internal/auth"
 	blobmem "github.com/gocov/gocov/internal/blobstore/memory"
 	"github.com/gocov/gocov/internal/forge"
-	"github.com/gocov/gocov/internal/forge/bitbucket"
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
 	"github.com/gocov/gocov/internal/store"
 	storemem "github.com/gocov/gocov/internal/store/memory"
@@ -33,18 +32,18 @@ func (f *fakeBBConnect) AuthorizeURL(state, redirectURI string) string {
 		"&redirect_uri=" + url.QueryEscape(redirectURI)
 }
 
-func (f *fakeBBConnect) Exchange(_ context.Context, code, _ string) (*bitbucket.Grant, error) {
+func (f *fakeBBConnect) Exchange(_ context.Context, code, _ string) (*forge.Grant, error) {
 	f.exchanged = append(f.exchanged, code)
-	return &bitbucket.Grant{Account: "covbot", AccessToken: "at-0", RefreshToken: "rt-0", TTL: 2 * time.Hour}, nil
+	return &forge.Grant{Account: "covbot", AccessToken: "at-0", RefreshToken: "rt-0", TTL: 2 * time.Hour}, nil
 }
 
-func (f *fakeBBConnect) Refresh(_ context.Context, refreshToken, _ string) (*bitbucket.Grant, error) {
+func (f *fakeBBConnect) Refresh(_ context.Context, refreshToken, _ string) (*forge.Grant, error) {
 	f.refreshCalls = append(f.refreshCalls, refreshToken)
 	if f.refreshErr != nil {
 		return nil, f.refreshErr
 	}
 	f.refreshSeq++
-	return &bitbucket.Grant{
+	return &forge.Grant{
 		AccessToken:  fmt.Sprintf("at-%d", f.refreshSeq),
 		RefreshToken: fmt.Sprintf("rt-%d", f.refreshSeq),
 		TTL:          2 * time.Hour,
