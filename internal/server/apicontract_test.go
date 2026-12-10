@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"iter"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -109,16 +111,9 @@ func TestUIAPIMatchesTheWebTypes(t *testing.T) {
 		}
 	}
 
-	filled, millis := map[string]bool{}, map[string]bool{}
+	filled := map[string]bool{}
 	for _, s := range samples {
-		v := decodeSample(t, s)
-		markFilled(v, s.tsType, filled)
-		millisFields(v, millis)
-	}
-	for _, field := range slices.Sorted(maps.Keys(millis)) {
-		if !measuredFields[field] && !reportedMillis[field] {
-			t.Errorf("%s counts milliseconds: list it in measuredFields if the server times it, in reportedMillis if it comes from the upload", field)
-		}
+		markFilled(decodeSample(t, s), s.tsType, filled)
 	}
 	for _, field := range slices.Sorted(maps.Keys(filled)) {
 		_, known := unfilledFields[field]
@@ -128,10 +123,19 @@ func TestUIAPIMatchesTheWebTypes(t *testing.T) {
 		case filled[field] && known:
 			t.Errorf("%s is filled now; take it out of unfilledFields", field)
 		}
+		if _, placed := placeholders[field]; strings.HasSuffix(field, "_ms") && !placed && !reportedMillis[field] {
+			t.Errorf("%s counts milliseconds: give it a value in placeholders if the server times it, or list it in reportedMillis if it comes from the upload", field)
+		}
 	}
-	for field := range unfilledFields {
-		if _, seen := filled[field]; !seen {
-			t.Errorf("unfilledFields lists %s, which no sample has", field)
+	for list, fields := range map[string]iter.Seq[string]{
+		"unfilledFields": maps.Keys(unfilledFields),
+		"placeholders":   maps.Keys(placeholders),
+		"reportedMillis": maps.Keys(reportedMillis),
+	} {
+		for field := range fields {
+			if _, seen := filled[field]; !seen {
+				t.Errorf("%s lists %s, which no sample has", list, field)
+			}
 		}
 	}
 
@@ -329,13 +333,34 @@ func contractSamples(t *testing.T) []contractSample {
 // contractTime and contractDate stand in for every timestamp and every
 // date: the store stamps rows with the clock and the dashboard's trend is
 // dated from it, and the file has to come out the same on every run and
-// every day.
+// every day. What they do not cover is a run that crosses midnight UTC
+// between the seeding uploads and the dashboard's answer: its trend has two
+// days where the file has one.
 const (
 	contractTime = "2026-01-02T15:04:05Z"
 	contractDate = "2026-01-02"
 )
 
-// decodeSample reads a sample's JSON with its timestamps fixed.
+// placeholders are the fields whose value something other than the seed
+// decides, by the path markFilled gives them, and what the file holds for
+// each: only a change to a DTO should move the file.
+var placeholders = map[string]any{
+	// The server times it on the machine it runs on: under a millisecond
+	// on a laptop, one or two under the race detector on a CI runner.
+	"UploadPage.provenance.process_ms": json.Number("0"),
+	// hosted.PinnedCLIVersion, which a release moves in a pull request
+	// that touches no DTO and regenerates nothing.
+	"SetupInfo.cli_version": "v0.0.0",
+}
+
+// reportedMillis are the other fields that count milliseconds: the value
+// came with the upload and is the same on every run. A field ending in _ms
+// has to be here or in placeholders, so that nobody learns which it is from
+// a failure on main.
+var reportedMillis = map[string]bool{"RepoPage.tests.slowest[].duration_ms": true}
+
+// decodeSample reads a sample's JSON with what the seed does not decide
+// replaced.
 func decodeSample(t *testing.T, s contractSample) any {
 	t.Helper()
 	var v any
@@ -344,7 +369,7 @@ func decodeSample(t *testing.T, s contractSample) any {
 	if err := dec.Decode(&v); err != nil {
 		t.Fatalf("%s: %v", s.origin, err)
 	}
-	return fixTimes(v)
+	return fixSample(v, s.tsType)
 }
 
 // renderContract writes the samples as one TypeScript module.
@@ -371,21 +396,15 @@ func renderContract(t *testing.T, samples []contractSample) []byte {
 	return b.Bytes()
 }
 
-// measuredFields are the fields a server times on the machine it runs on.
-// An upload takes under a millisecond on a laptop and a millisecond or two
-// under the race detector on a CI runner, so the file holds 0 for each.
-// reportedMillis are the other fields that count milliseconds: they come
-// from what was uploaded and are the same on every run. A new field ending
-// in _ms has to be in one of the two, so that nobody finds out which it is
-// from a failure on main.
-var (
-	measuredFields = map[string]bool{"process_ms": true}
-	reportedMillis = map[string]bool{"duration_ms": true}
-)
-
-// fixTimes replaces what the clock decides in a decoded response: every
-// RFC 3339 timestamp, every date, and every measured field.
-func fixTimes(v any) any {
+// fixSample replaces what the seed does not decide in a decoded sample:
+// every RFC 3339 timestamp, every date, and the fields in placeholders.
+// path is v's, as markFilled builds it. A placeholder stands in only for a
+// value of its own kind: a field that turned null, or from a number into a
+// string, is a change of shape, which the file has to show.
+func fixSample(v any, path string) any {
+	if fixed, ok := placeholders[path]; ok && reflect.TypeOf(v) == reflect.TypeOf(fixed) {
+		return fixed
+	}
 	switch v := v.(type) {
 	case string:
 		if _, err := time.Parse(time.RFC3339Nano, v); err == nil {
@@ -396,49 +415,38 @@ func fixTimes(v any) any {
 		}
 	case []any:
 		for i := range v {
-			v[i] = fixTimes(v[i])
+			v[i] = fixSample(v[i], path+"[]")
 		}
 	case map[string]any:
 		for k := range v {
-			if measuredFields[k] {
-				v[k] = json.Number("0")
-				continue
-			}
-			v[k] = fixTimes(v[k])
+			v[k] = fixSample(v[k], path+"."+k)
 		}
 	}
 	return v
 }
 
-// millisFields collects the names of the fields under v that end in _ms.
-func millisFields(v any, into map[string]bool) {
-	switch v := v.(type) {
-	case []any:
-		for _, e := range v {
-			millisFields(e, into)
+// What the seed does not decide in an answer does not reach the file,
+// whatever machine made it and whichever release it is: a timestamp, a
+// date, a time the server measured, the CLI version it pins. A duration the
+// upload reported is the upload's, and stays; so does a field that changed
+// its kind, which is the server's doing.
+func TestContractSamplesHoldOnlyWhatTheSeedDecides(t *testing.T) {
+	for _, tc := range []struct{ tsType, answer, want string }{
+		{"UploadPage", `{"provenance":{"process_ms":7,"received_at":"2031-05-06T07:08:09.123Z"}}`,
+			`{"provenance":{"process_ms":0,"received_at":"2026-01-02T15:04:05Z"}}`},
+		{"UploadPage", `{"provenance":{"process_ms":"7ms"}}`, `{"provenance":{"process_ms":"7ms"}}`},
+		{"SetupInfo", `{"cli_version":"v9.8.7"}`, `{"cli_version":"v0.0.0"}`},
+		{"SetupInfo", `{"cli_version":null}`, `{"cli_version":null}`},
+		{"RepoPage", `{"tests":{"slowest":[{"duration_ms":7,"name":"2031"}]},"trend":[{"date":"2031-05-06"}]}`,
+			`{"tests":{"slowest":[{"duration_ms":7,"name":"2031"}]},"trend":[{"date":"2026-01-02"}]}`},
+	} {
+		got, err := json.Marshal(decodeSample(t, contractSample{tsType: tc.tsType, origin: "a sample", json: []byte(tc.answer)}))
+		if err != nil {
+			t.Fatal(err)
 		}
-	case map[string]any:
-		for k, e := range v {
-			if strings.HasSuffix(k, "_ms") {
-				into[k] = true
-			}
-			millisFields(e, into)
+		if string(got) != tc.want {
+			t.Errorf("%s %s\n   came out as %s\n          want %s", tc.tsType, tc.answer, got, tc.want)
 		}
-	}
-}
-
-// What the clock decides in an answer does not reach the file, whatever
-// machine made it: a timestamp, a date, a time the server measured. A
-// duration the upload reported is the upload's, and stays.
-func TestContractSamplesHoldNothingOfTheClock(t *testing.T) {
-	got, err := json.Marshal(decodeSample(t, contractSample{origin: "a sample", json: []byte(
-		`{"received_at":"2031-05-06T07:08:09.123Z","date":"2031-05-06","process_ms":7,"duration_ms":7,"name":"2031"}`)}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const want = `{"date":"2026-01-02","duration_ms":7,"name":"2031","process_ms":0,"received_at":"2026-01-02T15:04:05Z"}`
-	if string(got) != want {
-		t.Errorf("sample = %s\nwant     %s", got, want)
 	}
 }
 

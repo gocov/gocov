@@ -55,8 +55,10 @@ npm run build      # typecheck, then bundle into internal/webui/dist
 The app's types for that API (`web/src/lib/api/types.ts`) and the server's response structs are written by hand on
 both sides. `web/src/test/api-contract.ts` holds them together: a Go test fills it with real requests and answers
 from a seeded server, each marked as satisfying its type, so the type checker refuses a field the two sides disagree
-on. It covers every route the test does not list as left out, and every field some sample fills. When you change a
-response, the Go test fails until you regenerate the file, and the web build fails until the types follow:
+on. It covers every route the test does not list as left out, and every field some sample fills. What the seed does
+not decide is written as a fixed value (timestamps, dates, the time the server took, the CLI version it pins), so
+only a change to a response moves the file. When you change a response, the Go test fails until you regenerate the
+file, and the web build fails until the types follow:
 
 ```sh
 go test ./internal/server -run TestUIAPIMatchesTheWebTypes -update-api-contract

@@ -653,7 +653,7 @@ export const repoSettings = {
 // GET /api/ui/workspace-setup/bitbucket/acme
 export const setupInfo = {
   "base_url": "https://gocov.example",
-  "cli_version": "v0.45.0",
+  "cli_version": "v0.0.0",
   "connection_broken": false,
   "gitlab_catalog": true,
   "owner": true,
