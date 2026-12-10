@@ -11,6 +11,9 @@ import (
 )
 
 func (s *Store) CreateWorkspace(_ context.Context, w *store.Workspace) error {
+	if err := refuse(w); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.createWorkspaceLocked(w)
@@ -32,6 +35,9 @@ func (s *Store) createWorkspaceLocked(w *store.Workspace) error {
 }
 
 func (s *Store) RegisterWorkspace(_ context.Context, w *store.Workspace, userID int64) error {
+	if err := refuse(w); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.users[userID]; !ok {
@@ -48,6 +54,9 @@ func (s *Store) RegisterWorkspace(_ context.Context, w *store.Workspace, userID 
 }
 
 func (s *Store) UpdateWorkspace(_ context.Context, w *store.Workspace) error {
+	if err := refuse(w); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	existing, ok := s.workspaces[w.ID]
@@ -67,6 +76,9 @@ func (s *Store) UpdateWorkspace(_ context.Context, w *store.Workspace) error {
 }
 
 func (s *Store) SetWorkspaceGrant(_ context.Context, workspaceID int64, forgeName string, g store.Grant) error {
+	if err := refuse(g); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, ok := s.workspaces[workspaceID]
@@ -91,6 +103,9 @@ func (s *Store) SetGitHubAppBroken(_ context.Context, workspaceID, installationI
 func (s *Store) MarkWorkspaceGrantBroken(_ context.Context, workspaceID int64, forgeName, account string) error {
 	if forgeName != forge.Bitbucket && forgeName != forge.GitLab {
 		return store.ErrNotFound
+	}
+	if err := refuse(account); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -123,6 +138,9 @@ func (s *Store) DeleteWorkspace(_ context.Context, id int64) error {
 }
 
 func (s *Store) WorkspaceByPrefix(_ context.Context, forgeName, prefix string) (*store.Workspace, error) {
+	if err := refuse(forgeName, prefix); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w := find(s.workspaces, func(w *store.Workspace) bool { return w.Forge == forgeName && w.Prefix == prefix })
@@ -133,6 +151,9 @@ func (s *Store) WorkspaceByPrefix(_ context.Context, forgeName, prefix string) (
 }
 
 func (s *Store) WorkspaceByToken(_ context.Context, token string) (*store.Workspace, error) {
+	if err := refuse(token); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w := find(s.workspaces, func(w *store.Workspace) bool { return w.Token == token })

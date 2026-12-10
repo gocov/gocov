@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/gocov/gocov/internal/store"
 )
@@ -272,5 +273,60 @@ func TestMCPUnknownTokenIsRefused(t *testing.T) {
 	wantStatus(t, rec, "/mcp", http.StatusUnauthorized)
 	if got := rec.Header().Get("WWW-Authenticate"); !strings.Contains(got, `error="invalid_token"`) {
 		t.Errorf("WWW-Authenticate = %q", got)
+	}
+}
+
+// A client's name is only shown, on the consent page, and is kept with
+// each token issued to it. A registration makes text of it rather than
+// refusing the client; with a NUL byte in it the token's row used to fail
+// at the store, after the code was spent.
+func TestMCPClientNameIsMadeText(t *testing.T) {
+	f := newPublicFixture(t, store.VisibilityPrivate, true)
+	sess := signIn(t, f, "/")
+	rec := postJSON(t, f, "/mcp/register", map[string]any{"client_name": " Clau\x00de ", "redirect_uris": []string{testRedirect}})
+	wantStatus(t, rec, "register", http.StatusCreated)
+	reg := decodeJSON[map[string]any](t, rec)
+	if want := "Clau" + string(utf8.RuneError) + "de"; reg["client_name"] != want {
+		t.Fatalf("registered as %q, want %q", reg["client_name"], want)
+	}
+	clientID, _ := reg["client_id"].(string)
+	back := approve(t, f, authorizeQuery(clientID), sess)
+	wantStatus(t, exchange(f, codeForm(clientID, back.Query().Get("code"), testVerifier)), "exchange", http.StatusOK)
+
+	// A client's id is its registration, so anyone can write one. With a
+	// name that is not text it is not one this server issued.
+	forged := mcpClient{Name: "Clau\x00de", RedirectURIs: []string{testRedirect}}.id()
+	if rec := get(f, "/api/ui/mcp-authorize?"+authorizeQuery(forged).Encode(), sess); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("consent for a forged client id: status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if rec := postJSON(t, f, "/api/ui/mcp-authorize/approve", map[string]string{"query": authorizeQuery(forged).Encode()}, sess); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("approval of a forged client id: status = %d, body = %s", rec.Code, rec.Body)
+	}
+}
+
+// The approval posts the request's query inside a JSON string, and the
+// token endpoint takes a form: both resolve escapes after the URL has been
+// looked at, and the PKCE challenge is kept with the code. A query or a
+// form that is not text is not one this server's pages or clients send.
+func TestMCPSignInRefusesWhatIsNotText(t *testing.T) {
+	f := newPublicFixture(t, store.VisibilityPrivate, true)
+	clientID := registerMCPClient(t, f, testRedirect)
+	sess := signIn(t, f, "/")
+	for _, bad := range []string{"abc\x00def", "\xff\xfe"} {
+		for _, field := range []string{"code_challenge", "state"} {
+			q := authorizeQuery(clientID)
+			q.Set(field, bad)
+			rec := postJSON(t, f, "/api/ui/mcp-authorize/approve", map[string]string{"query": "?" + q.Encode()}, sess)
+			if rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), "code=") {
+				t.Errorf("approval with %s = %q: status = %d, body = %s", field, bad, rec.Code, rec.Body)
+			}
+		}
+		// A real code, so that a verifier that got through would be the
+		// one thing wrong with the exchange.
+		back := approve(t, f, authorizeQuery(clientID), sess)
+		rec := exchange(f, codeForm(clientID, back.Query().Get("code"), testVerifier+bad))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_request") {
+			t.Errorf("exchange with a verifier ending in %q: status = %d, body = %s", bad, rec.Code, rec.Body)
+		}
 	}
 }

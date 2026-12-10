@@ -3,10 +3,12 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -312,6 +314,130 @@ func TestNotFoundPage(t *testing.T) {
 		}
 		if strings.Contains(rec.Body.String(), `id="root"`) {
 			t.Error("a plain 404 should not carry the shell")
+		}
+	})
+}
+
+// A percent-escape can spell any byte, and a path value or a query
+// parameter that carries a NUL byte, or bytes that are not UTF-8, is not a
+// name the store can be asked about: Postgres fails the query, and the
+// request used to end in a 500. Such a URL is malformed, on every route
+// alike and before sign-in is looked at, so the answer says nothing about
+// what exists.
+func TestURLThatIsNotTextIsMalformed(t *testing.T) {
+	open := newFixture(t, nil)
+	walled, sess := newWorkspaceFixture(t, true)
+	// The check is one, ahead of every route (FuzzRequestText sends the
+	// same bytes down each of them): a path value and a query value, on a
+	// route anyone may read and on one behind sign-in, escaped and raw.
+	var targets []string
+	for _, bad := range []string{"%00", "%ff", "\xff"} {
+		targets = append(targets,
+			"/badge/bitbucket/acme/wid"+bad+"gets.svg",
+			"/repos/bitbucket/acme/wid"+bad+"gets",
+			"/api/v1/reports/bitbucket/acme/widgets?branch="+bad,
+			"/api/ui/repo-uploads/bitbucket/acme/widgets?branch="+bad,
+		)
+	}
+	for _, target := range targets {
+		for who, rec := range map[string]*httptest.ResponseRecorder{
+			"an open instance":      get(open, target),
+			"signed out":            get(walled, target),
+			"signed in as a member": get(walled, target, sess),
+		} {
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "malformed URL") {
+				t.Errorf("%s, GET %q: status = %d, body = %s; want 400 malformed URL", who, target, rec.Code, rec.Body)
+			}
+		}
+	}
+	// The verb does not matter: the check is the URL's.
+	if rec := postJSON(t, walled, "/api/ui/repo-settings/save/bitbucket/acme/wid%00gets", repoSettingsInput{DefaultBranch: "main"}, sess); rec.Code != http.StatusBadRequest {
+		t.Errorf("POST with a NUL in the slug: status = %d, want 400", rec.Code)
+	}
+
+	// Text is text in any script, escaped or not, and reaches its handler.
+	for target, want := range map[string]int{
+		"/badge/bitbucket/acme/w%C3%AFdgets.svg":                       http.StatusNotFound,
+		"/badge/bitbucket/acme/wïdgets.svg":                            http.StatusNotFound,
+		"/api/v1/reports/bitbucket/acme/widgets?branch=fe%C3%A2ture/✓": http.StatusNotFound,
+		"/api/ui/repo-uploads/bitbucket/acme/widgets?branch=%E2%9C%93": http.StatusOK,
+		"/repos/bitbucket/acme/widgets?branch=a%20b%0Ac":               http.StatusOK,
+	} {
+		if rec := get(open, target); rec.Code != want {
+			t.Errorf("GET %q: status = %d, want %d (body %s)", target, rec.Code, want, rec.Body)
+		}
+	}
+}
+
+// Whatever bytes a request carries where it names or describes something
+// — in its path, its query, a form field, a file's name, its token, a tool
+// argument — the answer is not a 500. The in-memory store refuses what
+// Postgres refuses (text.Storable), so a string that gets past the server
+// to the store shows up here as it would in production.
+//
+//	go test ./internal/server -run '^$' -fuzz FuzzRequestText -fuzztime 1m -fuzzminimizetime 1x
+//
+// docs/development.md says why the last flag is there.
+func FuzzRequestText(f *testing.F) {
+	for _, seed := range []string{
+		"main", "", "feature/ünïcödé-✓", "a\x00b", "\xff\xfe", "caf\xe9", "cut \xe2\x9c", "%00", "%ff",
+		"a b", "../..", "x\r\ny", `q"uo\te`, "acme/widgets", "secret-token", "feed1234", "42",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		fx := newPublicFixture(t, store.VisibilityPublic, true)
+		seedCommitReport(t, fx, prReport())
+		check := func(what string, rec *httptest.ResponseRecorder) {
+			t.Helper()
+			if rec.Code == http.StatusInternalServerError || strings.Contains(rec.Body.String(), "internal error") {
+				t.Errorf("%s with %q: status = %d, body = %s", what, s, rec.Code, rec.Body)
+			}
+		}
+
+		inPath, inQuery := url.PathEscape(s), url.QueryEscape(s)
+		for _, target := range []string{
+			"/badge/bitbucket/acme/" + inPath + ".svg",
+			"/badge/" + inPath + "/acme/widgets.svg",
+			"/api/v1/reports/bitbucket/acme/" + inPath,
+			"/api/v1/reports/bitbucket/acme/widgets?commit=" + inQuery,
+			"/api/v1/reports/bitbucket/acme/widgets?branch=" + inQuery,
+			"/api/v1/reports/bitbucket/acme/widgets?commit=feed1234&pr_id=" + inQuery,
+			"/repos/bitbucket/acme/" + inPath,
+			"/api/ui/repos/bitbucket/acme/" + inPath,
+			"/api/ui/repos/bitbucket/acme/widgets?branch=" + inQuery,
+			"/api/ui/repo-uploads/bitbucket/acme/widgets?branch=" + inQuery,
+			"/api/ui/uploads/7/files/" + inPath + "?parts=" + inQuery,
+			"/uploads/" + inPath,
+		} {
+			check("GET "+target, get(fx, target))
+		}
+		check("a read with the token", getWith(fx, "/api/v1/reports/bitbucket/acme/widgets?commit=feed1234", s))
+
+		named := map[string]string{"commit": "c1", "branch": s, "pr_id": s, "path_prefix": s}
+		shown := map[string]string{"commit": "c1", "uploader": s, "commit_message": s, "commit_author": s, "ci_run_url": s}
+		check("an upload it names", doUpload(t, fx, "secret-token", named, testProfile))
+		check("an upload it describes", doUploadFiles(t, fx, "secret-token", shown, postedFile{"profile", s, testProfile}))
+		check("an upload to the repo", doUpload(t, fx, "ws-secret", map[string]string{"commit": "c1", "repo": s}, testProfile))
+		check("an upload of the commit", doUpload(t, fx, "secret-token", map[string]string{"commit": s, "part": s, "format": s, "ignore": s}, testProfile))
+		check("an upload with the token", doUpload(t, fx, s, map[string]string{"commit": "c1"}, testProfile))
+		check("an upload with no token", doUpload(t, fx, "", map[string]string{"commit": "c1", "repo": s, "run_id": "7", "run_attempt": "1", "pr_id": "3", "head_repo": s}, testProfile))
+		check("test results", postTestResults(t, fx, "secret-token", map[string]string{"commit": "c1", "branch": s, "pr_id": s},
+			postedFile{"reports", s, junitReport}))
+
+		tok := strangerToken(t, fx)
+		for _, args := range []map[string]string{
+			{"forge": "bitbucket", "repo": s},
+			{"forge": s, "repo": "acme/widgets"},
+			{"forge": "bitbucket", "repo": "acme/widgets", "commit": s},
+			{"forge": "bitbucket", "repo": "acme/widgets", "branch": s},
+			{"forge": "bitbucket", "repo": "acme/widgets", "commit": "feed1234", "pr_id": s},
+		} {
+			raw, err := json.Marshal(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check("get_report "+string(raw), postMCP(fx, tok, getReportCall(string(raw))))
 		}
 	})
 }

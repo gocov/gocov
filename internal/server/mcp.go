@@ -12,6 +12,7 @@ import (
 	"github.com/gocov/gocov/internal/mcp"
 	"github.com/gocov/gocov/internal/readapi"
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 // /mcp is the read API as a remote MCP server (Streamable HTTP), for a
@@ -82,6 +83,11 @@ func (s *Server) mcpGetReport(ctx context.Context, raw json.RawMessage) (string,
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", fmt.Errorf("invalid arguments: %w", err)
 		}
+	}
+	// \u0000 in a JSON string decodes to a NUL byte, and a repo, commit or
+	// branch with one is not a name the store can be asked about.
+	if _, found := text.Unstorable(a); found {
+		return "", errors.New("invalid arguments: a NUL byte in a string")
 	}
 	a.Forge, a.Repo = strings.TrimSpace(a.Forge), strings.Trim(strings.TrimSpace(a.Repo), "/")
 	if a.Forge == "" || a.Repo == "" {

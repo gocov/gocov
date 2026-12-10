@@ -36,10 +36,10 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/gocov/gocov/internal/core"
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 const (
@@ -205,8 +205,11 @@ func validateMCPClient(c mcpClient) string {
 			return "unsupported redirect_uri " + u
 		}
 	}
-	if len(c.Name) > maxMCPClientNameLen || !utf8.ValidString(c.Name) {
-		return "client_name is too long"
+	// The name is kept with each token it is issued. A registration cleans
+	// it (handleMCPRegister), so an id whose name is not text is not one
+	// this server issued.
+	if len(c.Name) > maxMCPClientNameLen || !text.Storable(c.Name) {
+		return "client_name is too long, or is not text"
 	}
 	return ""
 }
@@ -268,7 +271,10 @@ func (s *Server) handleMCPRegister(w http.ResponseWriter, r *http.Request) {
 		s.oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "only the authorization_code grant is supported")
 		return
 	}
-	c := mcpClient{Name: strings.TrimSpace(req.ClientName), RedirectURIs: req.RedirectURIs}
+	// The name is only shown, on the consent page: made text of rather
+	// than refused (text.Clean), and before it is cut, since that can
+	// lengthen it.
+	c := mcpClient{Name: strings.TrimSpace(text.Clean(req.ClientName)), RedirectURIs: req.RedirectURIs}
 	if len(c.Name) > maxMCPClientNameLen {
 		c.Name = strings.ToValidUTF8(c.Name[:maxMCPClientNameLen], "")
 	}
@@ -431,8 +437,11 @@ func (s *Server) handleAPIMCPApprove(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
+	// The query rode here inside a JSON string, so its escapes are resolved
+	// only now, and can spell what the consent page's own URL could not
+	// have carried (ServeHTTP): the challenge is kept with the code.
 	q, err := url.ParseQuery(strings.TrimPrefix(body.Query, "?"))
-	if err != nil {
+	if _, notText := text.Unstorable(q); err != nil || notText {
 		invalid(w, "This sign-in link is not one gocov issued, or it was changed on the way.")
 		return
 	}
@@ -465,7 +474,10 @@ func (s *Server) handleAPIMCPApprove(w http.ResponseWriter, r *http.Request) {
 // with the PKCE verifier its challenge was made from, for an access token.
 func (s *Server) handleMCPToken(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAPIBody)
-	if err := r.ParseForm(); err != nil {
+	// A form body is the one place besides the upload's where escapes are
+	// resolved after ServeHTTP has looked at the URL.
+	err := r.ParseForm()
+	if _, notText := text.Unstorable(r.PostForm); err != nil || notText {
 		s.oauthError(w, http.StatusBadRequest, "invalid_request", "malformed request")
 		return
 	}

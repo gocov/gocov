@@ -20,17 +20,20 @@ docker stop gocov-test-db
 ```
 
 The parsers read whatever a CI job posts, so each has a fuzz test: the eight coverage formats share one
-(`FuzzParsers`), the JUnit reader has its own (`FuzzParse`). Their seeds run with the ordinary tests. To search for
-new inputs, run one target at a time:
+(`FuzzParsers`), the JUnit reader has its own (`FuzzParse`). The server has one for the text of a request itself
+(`FuzzRequestText`): the same bytes as a slug, a branch, a form field, a file's name, a token and a tool argument,
+none of which may be answered with a `500`. Their seeds run with the ordinary tests. To search for new inputs, run
+one target at a time:
 
 ```sh
 go test ./internal/profile -run '^$' -fuzz FuzzParsers -fuzztime 1m -fuzzminimizetime 1x
 go test ./internal/junit -run '^$' -fuzz FuzzParse -fuzztime 1m -fuzzminimizetime 1x
+go test ./internal/server -run '^$' -fuzz FuzzRequestText -fuzztime 1m -fuzzminimizetime 1x
 ```
 
 Keep `-fuzzminimizetime 1x`: without it, a failure found near the end of the time is still being minimized when the
-time runs out, and the run reports `PASS`. A failing input is saved under the package's `testdata/fuzz/`; fix the
-parser, then keep the input as a seed or a named test.
+time runs out, and the run reports `PASS`. A failing input is saved under the package's `testdata/fuzz/`; fix what
+it found, then keep the input as a seed or a named test.
 
 ## Web UI
 

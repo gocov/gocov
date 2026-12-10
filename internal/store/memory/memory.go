@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 // Store is an in-memory implementation of store.Store. Safe for concurrent use.
@@ -60,6 +61,27 @@ func New() *Store {
 		testRuns:   map[int64]*store.TestRun{},
 		testCases:  map[int64][]store.TestCase{},
 	}
+}
+
+// refuse fails a call that was handed a string Postgres would not take:
+// one with a NUL byte, or that is not UTF-8 (text.Storable). Postgres
+// refuses such a value whether it is to be kept or only compared, so
+// every method that takes text, as an argument or inside a row, starts
+// here, and a lookup with it is an error rather than "not found". Without
+// this a handler test passes on a request production answers with a 500.
+//
+// It is stricter than Postgres in the two corners where Postgres does not
+// see the string as text: what is kept as JSON (an upload's provenance, a
+// user's forge workspaces) is taken there with U+FFFD in place of bytes
+// that are not UTF-8, though not with a NUL, and a grant's refresh token
+// is sealed before it is kept.
+func refuse(args ...any) error {
+	for _, a := range args {
+		if s, found := text.Unstorable(a); found {
+			return fmt.Errorf("memory: %q is not text a database holds: a NUL byte, or not UTF-8", s)
+		}
+	}
+	return nil
 }
 
 // find returns a value of m that keep admits, or nil. Every lookup here is

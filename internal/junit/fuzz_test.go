@@ -2,9 +2,9 @@ package junit
 
 import (
 	"bytes"
-	"strings"
 	"testing"
-	"unicode/utf8"
+
+	"github.com/gocov/gocov/internal/text"
 )
 
 // A test report is whatever a CI job posts. FuzzParse holds Parse to what
@@ -46,7 +46,7 @@ func FuzzParse(f *testing.F) {
 		}
 		for _, c := range cases {
 			for _, s := range []string{c.Suite, c.Name, c.Message} {
-				if !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+				if !text.Storable(s) {
 					t.Fatalf("%q is not text a database can store", s)
 				}
 			}

@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 const (
@@ -98,11 +99,20 @@ const maxAPIBody = 64 << 10
 // returning false when it cannot. Unknown fields are refused rather than
 // dropped, so a field the app renamed fails loudly instead of silently
 // saving the old value.
+//
+// So is a string with a NUL byte in it, which no form of the app's can
+// send and no column can hold. The decoder has already made U+FFFD of
+// bytes that are not UTF-8, but \u0000 is JSON's own spelling of a NUL
+// and it decodes to one.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAPIBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		httpError(w, http.StatusBadRequest, "malformed request body")
+		return false
+	}
+	if _, found := text.Unstorable(v); found {
+		httpError(w, http.StatusBadRequest, "malformed request body: a NUL byte in a string")
 		return false
 	}
 	return true

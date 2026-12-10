@@ -12,6 +12,9 @@ import (
 )
 
 func (s *Store) CreateUpload(_ context.Context, u *store.Upload, files []*store.UploadFile) error {
+	if err := refuse(u, files); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.upSeq++
@@ -60,6 +63,9 @@ func (s *Store) ListUploads(_ context.Context, repoID int64, offset, limit int) 
 }
 
 func (s *Store) ListBranchUploads(_ context.Context, repoID int64, branch string, offset, limit int) ([]*store.Upload, error) {
+	if err := refuse(branch); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.newestUploads(offset, limit, func(u *store.Upload) bool { return u.RepoID == repoID && u.Branch == branch }), nil
@@ -76,6 +82,9 @@ func (s *Store) RecentBranches(_ context.Context, repoID int64, scan int) ([]str
 }
 
 func (s *Store) LatestPassedUpload(_ context.Context, repoID int64, branch string, beforeID int64, excludeCommit string) (*store.Upload, error) {
+	if err := refuse(branch, excludeCommit); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	passed := s.newestUploads(0, 1, func(u *store.Upload) bool {
@@ -116,6 +125,9 @@ func (s *Store) UploadFiles(_ context.Context, uploadID int64) ([]*store.UploadF
 }
 
 func (s *Store) UploadFile(_ context.Context, uploadID int64, path string) (*store.UploadFile, error) {
+	if err := refuse(path); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range s.files[uploadID] {
@@ -142,6 +154,9 @@ func (s *Store) PartFiles(_ context.Context, uploadIDs []int64) ([]*store.Upload
 }
 
 func (s *Store) LatestUploadsPerPart(_ context.Context, repoID int64, commitSHA string) ([]*store.Upload, error) {
+	if err := refuse(commitSHA); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.latestUploadsPerPartLocked(repoID, commitSHA), nil
@@ -168,6 +183,9 @@ func (s *Store) latestUploadsPerPartLocked(repoID int64, commitSHA string) []*st
 }
 
 func (s *Store) CommitParts(_ context.Context, repoID int64, commitSHA string) ([]string, error) {
+	if err := refuse(commitSHA); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	seen := map[string]bool{}
@@ -182,6 +200,9 @@ func (s *Store) CommitParts(_ context.Context, repoID int64, commitSHA string) (
 }
 
 func (s *Store) ClaimTokenlessUpload(_ context.Context, repoID int64, kind store.ClaimKind, runID, runAttempt int64, part string) (bool, error) {
+	if err := refuse(kind, part); err != nil {
+		return false, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := tokenlessKey(repoID, kind, runID, runAttempt, part)
@@ -193,6 +214,9 @@ func (s *Store) ClaimTokenlessUpload(_ context.Context, repoID int64, kind store
 }
 
 func (s *Store) ReleaseTokenlessUpload(_ context.Context, repoID int64, kind store.ClaimKind, runID, runAttempt int64, part string) error {
+	if err := refuse(kind, part); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.tokenless, tokenlessKey(repoID, kind, runID, runAttempt, part))

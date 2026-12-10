@@ -255,3 +255,26 @@ func TestGitLabNestedWorkspaceUpload(t *testing.T) {
 		}
 	})
 }
+
+// Upload tokens are looked up as they are sent, and a header value can
+// carry any byte above ASCII: one that is not text used to fail the lookup
+// in Postgres with a 500. It is no token, and is answered as any unknown
+// one is, on the upload endpoints and on a read with a credential.
+func TestATokenThatIsNotTextIsNoToken(t *testing.T) {
+	f := newPublicFixture(t, store.VisibilityPrivate, true)
+	seedCommitReport(t, f, prReport())
+	for _, token := range []string{"\xff\xfe", "secret-token\xe9", "secret-token\x00"} {
+		rec := doUpload(t, f, token, map[string]string{"commit": "c1"}, testProfile)
+		if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "invalid token") {
+			t.Errorf("upload with the token %q: status = %d, body = %s", token, rec.Code, rec.Body)
+		}
+		rec = postTestResults(t, f, token, map[string]string{"commit": "c1"}, report(junitReport))
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("test results with the token %q: status = %d, body = %s", token, rec.Code, rec.Body)
+		}
+		rec = getWith(f, "/api/v1/reports/bitbucket/acme/widgets?commit=feed1234", token)
+		if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "invalid token") {
+			t.Errorf("read with the token %q: status = %d, body = %s", token, rec.Code, rec.Body)
+		}
+	}
+}

@@ -8,7 +8,8 @@ import (
 	"io"
 	"math"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/gocov/gocov/internal/text"
 )
 
 // Block is a contiguous range of statements with a hit count. Line and
@@ -137,7 +138,7 @@ func Detect(data []byte) string {
 // invalid UTF-8 are not. A parser refuses a report with any other path, so
 // the upload is answered as malformed rather than failing at the store.
 func validPath(p string) bool {
-	return p != "" && utf8.ValidString(p) && !strings.ContainsRune(p, 0)
+	return p != "" && text.Storable(p)
 }
 
 // addHits sums two hit counts without wrapping. A report merged from many

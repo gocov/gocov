@@ -6,14 +6,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"net/url"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestUploadHappyPath(t *testing.T) {
@@ -1239,5 +1242,136 @@ func TestUploadSeveralFilesExplicitFormat(t *testing.T) {
 		postedFile{"profiles", "a.out", profileA}, postedFile{"profiles", "b.out", profileB})
 	if resp := decodeJSON[uploadResponse](t, rec); rec.Code != http.StatusCreated || resp.CoveredStmts != 4 || resp.TotalStmts != 8 {
 		t.Errorf("got %d %d/%d, want 201 4/8", rec.Code, resp.CoveredStmts, resp.TotalStmts)
+	}
+}
+
+// A field that names something — the repo, the commit, the branch, the
+// pull request, where the report's paths start — is refused when it is not
+// text, by name. Postgres takes neither a NUL byte nor bytes that are not
+// UTF-8, so the upload used to fail at the store with a 500 where the
+// request was malformed. Nothing of a refused upload is kept.
+func TestUploadRefusesAFieldThatIsNotText(t *testing.T) {
+	f := newFixture(t, map[string]string{})
+	for _, bad := range []string{"a\x00b", "\xff\xfe"} {
+		for _, field := range []string{
+			"commit", "branch", "pr_id", "path_prefix", "part", "format", "ignore",
+			"ci_run_url", "ci_provider", "uploader_kind", "a_field_nobody_reads",
+		} {
+			fields := map[string]string{"commit": "c1", "branch": "main"}
+			fields[field] = bad
+			rec := doUpload(t, f, "secret-token", fields, testProfile)
+			if want := `invalid field "` + field + `"`; rec.Code != http.StatusBadRequest ||
+				!strings.Contains(decodeJSON[map[string]string](t, rec)["error"], want) {
+				t.Errorf("%s = %q: status = %d, body = %s; want 400 %s", field, bad, rec.Code, rec.Body, want)
+			}
+		}
+		// The repo field is read with a workspace token, which may also
+		// register the repo it names.
+		rec := doUpload(t, f, "ws-secret", map[string]string{"commit": "c1", "repo": "acme/" + bad}, testProfile)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `invalid field \"repo\"`) {
+			t.Errorf("repo = %q with a workspace token: status = %d, body = %s", "acme/"+bad, rec.Code, rec.Body)
+		}
+		// Test results read the same fields through the same door.
+		rec = postTestResults(t, f, "secret-token", map[string]string{"commit": "c1", "branch": bad}, report(junitReport))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `invalid field \"branch\"`) {
+			t.Errorf("test results, branch = %q: status = %d, body = %s", bad, rec.Code, rec.Body)
+		}
+		// So does an upload with no token, whose credential is in the form:
+		// its repo is looked up before anything else is known about it.
+		rec = doUpload(t, f, "", map[string]string{"commit": "c1", "repo": "acme/" + bad, "run_id": "7", "run_attempt": "1", "pr_id": "3", "head_repo": "fork/widgets"}, testProfile)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `invalid field \"repo\"`) {
+			t.Errorf("tokenless, repo = %q: status = %d, body = %s", "acme/"+bad, rec.Code, rec.Body)
+		}
+	}
+
+	ctx := t.Context()
+	if uploads, err := f.store.ListUploads(ctx, f.repo.ID, 0, 0); err != nil || len(uploads) != 0 {
+		t.Errorf("uploads kept after the refusals: %v, %v", uploads, err)
+	}
+	if repos, err := f.store.ListRepos(ctx); err != nil || len(repos) != 1 {
+		t.Errorf("repos after the refusals: %v, %v", repos, err)
+	}
+	if parts, err := f.store.CommitTestParts(ctx, f.repo.ID, "c1"); err != nil || len(parts) != 0 {
+		t.Errorf("test runs kept after the refusals: %v, %v", parts, err)
+	}
+	// The fields are fine as text in any script.
+	rec := doUpload(t, f, "secret-token", map[string]string{"commit": "c1", "branch": "fonctionnalité/✓", "path_prefix": "módulo"}, testProfile)
+	if rec.Code != http.StatusCreated {
+		t.Errorf("a branch that is text: status = %d, body = %s", rec.Code, rec.Body)
+	}
+}
+
+// Who uploaded, and the commit's subject and author, are only ever shown.
+// A commit written in Latin-1 has a subject that is not UTF-8, and its
+// coverage is no worse for it: the upload is accepted, with U+FFFD where
+// the bytes were not text. A file's name is shown the same way, and can
+// carry any byte in its RFC 2231 spelling (filename*).
+func TestUploadMakesTextOfWhatIsOnlyShown(t *testing.T) {
+	f := newFixture(t, nil)
+	const fffd = string(utf8.RuneError)
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range map[string]string{
+		"commit":         "c1",
+		"uploader":       "gocov\x00 v1.2.3",
+		"commit_message": "r\xe9sum\xe9 of the caf\xe9\n\nbody",
+		"commit_author":  "Andr\xe9 \xff\xfe\x00",
+	} {
+		if err := mw.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", `form-data; name="profile"; filename*=utf-8''c%00v%FF.out`)
+	fw, err := mw.CreatePart(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(fw, testProfile); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rec := postUpload(f, "secret-token", &buf, mw.FormDataContentType())
+	wantStatus(t, rec, "upload", http.StatusCreated)
+
+	up, err := f.store.Upload(t.Context(), decodeJSON[uploadResponse](t, rec).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []struct{ name, got, want string }{
+		{"uploader", up.Meta.Uploader, "gocov" + fffd + " v1.2.3"},
+		{"commit subject", up.Meta.CommitMessage, "r" + fffd + "sum" + fffd + " of the caf" + fffd},
+		{"commit author", up.Meta.CommitAuthor, "Andr" + fffd + " " + fffd + fffd},
+		{"file name", up.Meta.ProfileName, "c" + fffd + "v" + fffd + ".out"},
+	} {
+		if field.got != field.want {
+			t.Errorf("%s = %q, want %q", field.name, field.got, field.want)
+		}
+	}
+
+	// Whatever field the form lets through is made text of before it is
+	// kept: one that was not would fail at the store.
+	for name := range displayFields {
+		rec := doUpload(t, f, "secret-token", map[string]string{"commit": "c2", name: "a\x00b \xff"}, testProfile)
+		wantStatus(t, rec, "an upload whose "+name+" is not text", http.StatusCreated)
+	}
+}
+
+func TestClipMakesText(t *testing.T) {
+	const fffd = string(utf8.RuneError)
+	for _, tc := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"  caf\xe9  ", 60, "caf" + fffd}, // made text of, then trimmed
+		{"abc\xffdef", 4, "abc" + fffd},   // and the cap counts what is shown
+	} {
+		if got := clip(tc.in, tc.n); got != tc.want {
+			t.Errorf("clip(%q, %d) = %q, want %q", tc.in, tc.n, got, tc.want)
+		}
 	}
 }

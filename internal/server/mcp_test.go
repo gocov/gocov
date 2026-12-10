@@ -20,8 +20,7 @@ import (
 // error.
 func callMCP(t *testing.T, f *fixture, token, args string) (string, bool) {
 	t.Helper()
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_report","arguments":` + args + `}}`
-	rec := postMCP(f, token, body)
+	rec := postMCP(f, token, getReportCall(args))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
@@ -37,6 +36,12 @@ func callMCP(t *testing.T, f *fixture, token, args string) (string, bool) {
 		t.Fatalf("answer %s: %v", rec.Body, err)
 	}
 	return resp.Result.Content[0].Text, resp.Result.IsError
+}
+
+// getReportCall is the message that calls get_report with the given
+// arguments, as JSON.
+func getReportCall(args string) string {
+	return `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_report","arguments":` + args + `}}`
 }
 
 // postMCP posts one message to /mcp, with the access token when one is
@@ -216,6 +221,31 @@ func TestWellKnownIsAPlainNotFound(t *testing.T) {
 	for _, path := range []string{"/.well-known/openid-configuration", "/.well-known/security.txt"} {
 		if rec := get(f, path); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s: status = %d, Location %q", path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+}
+
+// A tool's arguments are JSON, which can spell a NUL byte in a string, and
+// a repo, commit or branch with one is not a name the store can be asked
+// about: the lookup used to fail there, and the tool to answer "internal
+// error". They are invalid arguments, said before anything is looked up.
+func TestMCPRefusesArgumentsThatAreNotText(t *testing.T) {
+	f := newPublicFixture(t, store.VisibilityPublic, true)
+	seedCommitReport(t, f, prReport())
+	tok := strangerToken(t, f)
+	for _, args := range []map[string]string{
+		{"forge": "bit\x00bucket", "repo": "acme/widgets"},
+		{"forge": "bitbucket", "repo": "acme/wid\x00gets"},
+		{"forge": "bitbucket", "repo": "acme/widgets", "commit": "feed\x001234"},
+		{"forge": "bitbucket", "repo": "acme/widgets", "branch": "ma\x00in"},
+		{"forge": "bitbucket", "repo": "acme/widgets", "commit": "feed1234", "pr_id": "7\x00"},
+	} {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text, isErr := callMCP(t, f, tok, string(raw)); !isErr || text != "invalid arguments: a NUL byte in a string" {
+			t.Errorf("%s: error %v, %q", raw, isErr, text)
 		}
 	}
 }
