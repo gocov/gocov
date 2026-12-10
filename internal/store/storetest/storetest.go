@@ -52,6 +52,7 @@ func Run(t *testing.T, newStore func(*testing.T) store.Store) {
 	t.Run("UnstorableTextIsRefused", func(t *testing.T) { unstorableTextIsRefused(t, newStore) })
 	t.Run("UploadOffsetOutOfRange", func(t *testing.T) { uploadOffsetOutOfRange(t, newStore) })
 	t.Run("LongestBranchIsKept", func(t *testing.T) { longestBranchIsKept(t, newStore) })
+	t.Run("LongestPathIsKept", func(t *testing.T) { longestPathIsKept(t, newStore) })
 }
 
 func gateBasePctRoundTrip(t *testing.T, newStore func(*testing.T) store.Store) {
@@ -209,6 +210,19 @@ func namesAreScopedPerForge(t *testing.T, newStore func(*testing.T) store.Store)
 	}
 }
 
+// randomText is n bytes of random letters and digits, the same ones on
+// every run: text as long as a limit allows that Postgres cannot compress,
+// so that it fills an index row as far as text of that length can.
+func randomText(n int) string {
+	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	rnd := rand.New(rand.NewPCG(1, 2))
+	text := make([]byte, n)
+	for i := range text {
+		text[i] = alphabet[rnd.IntN(len(alphabet))]
+	}
+	return string(text)
+}
+
 // A branch of store.MaxBranchLen bytes is kept and found again wherever a
 // branch is kept, which is what holds that limit inside what Postgres can
 // index. The name is random, so that Postgres has nothing to compress it
@@ -216,13 +230,7 @@ func namesAreScopedPerForge(t *testing.T, newStore func(*testing.T) store.Store)
 func longestBranchIsKept(t *testing.T, newStore func(*testing.T) store.Store) {
 	st := newStore(t)
 	ctx := t.Context()
-	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	rnd := rand.New(rand.NewPCG(1, 2))
-	name := make([]byte, store.MaxBranchLen)
-	for i := range name {
-		name[i] = alphabet[rnd.IntN(len(alphabet))]
-	}
-	branch := string(name)
+	branch := randomText(store.MaxBranchLen)
 
 	ws := &store.Workspace{Forge: "github", Prefix: "acme", Token: "ws-tok", DefaultBranch: branch}
 	if err := st.CreateWorkspace(ctx, ws); err != nil {

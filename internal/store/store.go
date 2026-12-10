@@ -162,6 +162,9 @@ func (r *Repo) ReportsPublic() bool {
 // a request names (an upload's, a settings form's default) refuses one
 // past this; it is four times what GitHub lets a ref be (255 bytes), so
 // no build's branch comes near it. Looking a longer one up is harmless.
+// A report's file path has the same bound for the same reason, and it is
+// declared where the parsers that hold reports to it can see it:
+// profile.MaxPathLen.
 const MaxBranchLen = 1024
 
 // Upload is one coverage report for a commit.
@@ -368,7 +371,11 @@ type CommitReport struct {
 // UploadFile is per-file coverage within an upload. Blocks keep the full
 // normalized block data so diff coverage can be computed later.
 type UploadFile struct {
-	UploadID     int64
+	UploadID int64
+	// Path is the file's path as its report names it, and with UploadID
+	// the key a store keeps the file under. A store is sure to keep one of
+	// up to profile.MaxPathLen bytes, and the parsers let no longer one
+	// through.
 	Path         string
 	Pct          float64
 	CoveredStmts int64

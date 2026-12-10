@@ -38,8 +38,8 @@ func (LCOVParser) Parse(r io.Reader) (*Profile, error) {
 			if path == "" {
 				return nil, fmt.Errorf("line %d: empty SF record", lineNo)
 			}
-			if !validPath(path) {
-				return nil, fmt.Errorf("line %d: malformed SF path %q", lineNo, path)
+			if err := checkPath(path); err != nil {
+				return nil, fmt.Errorf("line %d: SF record: %w", lineNo, err)
 			}
 			if files[path] == nil {
 				files[path] = map[int]int{}
@@ -94,8 +94,8 @@ func fromLineHits(format string, files map[string]map[int]int) (*Profile, error)
 		if len(lines) == 0 {
 			continue
 		}
-		if !validPath(path) {
-			return nil, fmt.Errorf("%s: malformed file path %q", format, path)
+		if err := checkPath(path); err != nil {
+			return nil, fmt.Errorf("%s: %w", format, err)
 		}
 		p.Files = append(p.Files, File{Path: path, Blocks: blocksFromLineHits(lines)})
 	}

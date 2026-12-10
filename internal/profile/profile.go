@@ -5,6 +5,7 @@ package profile
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -133,12 +134,40 @@ func Detect(data []byte) string {
 	return ""
 }
 
-// validPath reports whether a report's file path is one the pipeline can
-// keep: not empty, and text a database column holds, which a NUL byte and
-// invalid UTF-8 are not. A parser refuses a report with any other path, so
-// the upload is answered as malformed rather than failing at the store.
-func validPath(p string) bool {
-	return p != "" && text.Storable(p)
+// MaxPathLen is the longest file path, in bytes, a report may name. The
+// store keeps a row per file under a key the path is part of
+// (upload_files' primary key), and Postgres bounds an index row: 2684
+// bytes of path is all that one holds unless the path happens to compress,
+// and an upload with a longer one failed at the store. The limit is well
+// inside that, and no file a build measures comes near it: it is as long
+// as a path macOS takes at all (PATH_MAX) and four times Windows' MAX_PATH
+// of 260 characters. Linux's PATH_MAX of 4096 could not be the limit,
+// being more than the index holds. Declared here and not beside
+// store.MaxBranchLen, the store's other limit of this kind, because the
+// store imports this package.
+const MaxPathLen = 1024
+
+// pathErrLen is how much of a path that is too long its refusal quotes:
+// enough to find the file by, of a path that may be megabytes long.
+const pathErrLen = 64
+
+// checkPath says what keeps the pipeline from storing a report's file
+// path, or nil: a path has to be there, to be text a database column holds
+// — which a NUL byte and invalid UTF-8 are not — and to be no longer than
+// MaxPathLen. A parser refuses a report with any other path, so the upload
+// is answered as malformed rather than failing at the store. It is asked
+// about a path as the profile will carry it, after a parser has trimmed,
+// normalized or joined it: two halves that each fit can be too long whole.
+func checkPath(p string) error {
+	switch {
+	case len(p) > MaxPathLen:
+		// Quoted from its start, less a character the cut fell inside.
+		start := strings.ToValidUTF8(p[:pathErrLen], "")
+		return fmt.Errorf("file path too long: want at most %d bytes, got %d (it starts %q)", MaxPathLen, len(p), start)
+	case p == "" || !text.Storable(p):
+		return fmt.Errorf("malformed file path %q", p)
+	}
+	return nil
 }
 
 // addHits sums two hit counts without wrapping. A report merged from many

@@ -38,6 +38,12 @@ A part whose value is not text, one with a NUL byte or with bytes that are not U
 So is a `branch`, `pr_id` or `path_prefix` longer than its limit, which counts the bytes of its UTF-8 text, not its
 characters.
 
+A report that cannot be read as its format is a `422` that says what is wrong with it. So is a report that names a
+file by a path longer than 1024 bytes, counted the same way, or by one that is not text: the message says which
+path, and nothing of the upload is kept. The path counted is the whole one the report gives: an absolute path with
+its checkout directory, a Go path with its module, a JaCoCo file with its package. An `ignore` pattern for the file
+does not let the report through, because patterns are matched once the report has been read.
+
 Uploads are refused with `422` when the ignore patterns, matched against this report's file paths, would cost more
 work than one upload is allowed (`ignore patterns are too costly to match against this report's file paths`): use
 fewer or simpler patterns, or shorter paths. Uploads without the `Authorization` header (the OIDC and tokenless

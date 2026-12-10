@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gocov/gocov/internal/profile"
 	"github.com/gocov/gocov/internal/store"
 )
 
@@ -1375,6 +1376,48 @@ func TestUploadRefusesAFieldThatIsTooLong(t *testing.T) {
 	}
 	refused("an upload onto a default branch that is too long",
 		doUpload(t, f, "secret-token", map[string]string{"commit": "c2"}, testProfile), "branch", f.repo.DefaultBranch)
+}
+
+// A report's file paths have a length, in bytes, they may not pass
+// (profile.MaxPathLen says why: an upload with a longer one used to end in
+// a 500). The parsers refuse such a report, so the upload is a 422 that
+// says which path is too long and keeps nothing; a path of exactly the
+// length is kept as the report wrote it.
+func TestUploadRefusesAReportPathThatIsTooLong(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := t.Context()
+	// A Go profile of one file, whose path is n bytes.
+	report := func(n int) (body, path string) {
+		path = "example.com/m/" + strings.Repeat("a", n-len("example.com/m/.go")) + ".go"
+		return "mode: set\n" + path + ":1.1,2.2 1 1\n", path
+	}
+	over, path := report(profile.MaxPathLen + 1)
+	tooLong := fmt.Sprintf("line 2: file path too long: want at most %d bytes, got %d (it starts %q)", profile.MaxPathLen, profile.MaxPathLen+1, path[:64])
+	fields := map[string]string{"commit": "c1", "branch": "main"}
+	for what, tc := range map[string]struct {
+		rec  *httptest.ResponseRecorder
+		want string
+	}{
+		"one file": {doUpload(t, f, "secret-token", fields, over), "parsing go profile: " + tooLong},
+		"one of several files": {doUploadFiles(t, f, "secret-token", fields, postedFile{"profiles", "a.out", profileA}, postedFile{"profiles", "long.out", over}),
+			"parsing go profile long.out: " + tooLong},
+	} {
+		if tc.rec.Code != http.StatusUnprocessableEntity || decodeJSON[map[string]string](t, tc.rec)["error"] != tc.want {
+			t.Errorf("%s with a path one byte over: status = %d, body = %s; want 422 %q", what, tc.rec.Code, tc.rec.Body, tc.want)
+		}
+	}
+	if uploads, err := f.store.ListUploads(ctx, f.repo.ID, 0, 0); err != nil || len(uploads) != 0 {
+		t.Errorf("uploads kept after the refusals: %d, %v", len(uploads), err)
+	}
+
+	longest, path := report(profile.MaxPathLen)
+	rec := doUpload(t, f, "secret-token", fields, longest)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("an upload with a path at the limit: status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if file, err := f.store.UploadFile(ctx, decodeJSON[uploadResponse](t, rec).ID, path); err != nil || file.Path != path {
+		t.Errorf("the file at the longest path was not kept under it: %v", err)
+	}
 }
 
 // Who uploaded, and the commit's subject and author, are only ever shown.
