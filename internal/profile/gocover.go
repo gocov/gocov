@@ -87,16 +87,16 @@ func (GoParser) Parse(r io.Reader) (*Profile, error) {
 func parseGoLine(line string) (string, Block, error) {
 	path, rest, ok := strings.CutLast(line, ":")
 	if !ok || path == "" {
-		return "", Block{}, fmt.Errorf("malformed line %q", line)
+		return "", Block{}, fmt.Errorf("malformed line %s", quote(line))
 	}
 
 	fields := strings.Fields(rest)
 	if len(fields) != 3 {
-		return "", Block{}, fmt.Errorf("malformed line %q: want 'pos numStmts count'", line)
+		return "", Block{}, fmt.Errorf("malformed line %s: want 'pos numStmts count'", quote(line))
 	}
 	start, end, ok := strings.Cut(fields[0], ",")
 	if !ok {
-		return "", Block{}, fmt.Errorf("malformed position %q", fields[0])
+		return "", Block{}, fmt.Errorf("malformed position %s", quote(fields[0]))
 	}
 	var b Block
 	var err error
@@ -107,21 +107,21 @@ func parseGoLine(line string) (string, Block, error) {
 		return "", Block{}, err
 	}
 	if b.NumStmts, err = strconv.Atoi(fields[1]); err != nil {
-		return "", Block{}, fmt.Errorf("malformed statement count %q", fields[1])
+		return "", Block{}, fmt.Errorf("malformed statement count %s", quote(fields[1]))
 	}
 	if b.Count, err = strconv.Atoi(fields[2]); err != nil {
-		return "", Block{}, fmt.Errorf("malformed hit count %q", fields[2])
+		return "", Block{}, fmt.Errorf("malformed hit count %s", quote(fields[2]))
 	}
 	if b.NumStmts < 0 || b.Count < 0 {
-		return "", Block{}, fmt.Errorf("negative value in line %q", line)
+		return "", Block{}, fmt.Errorf("negative value in line %s", quote(line))
 	}
 	if b.NumStmts > maxBlockStmts {
-		return "", Block{}, fmt.Errorf("implausible statement count in %q", line)
+		return "", Block{}, fmt.Errorf("implausible statement count in %s", quote(line))
 	}
 	// Bogus line ranges would make every later block iteration (diff
 	// coverage, source rendering) spin over billions of lines.
 	if b.StartLine < 1 || b.EndLine < b.StartLine || b.EndLine > maxLineNumber {
-		return "", Block{}, fmt.Errorf("implausible line range in %q", line)
+		return "", Block{}, fmt.Errorf("implausible line range in %s", quote(line))
 	}
 	return path, b, nil
 }
@@ -138,13 +138,13 @@ const maxBlockStmts = math.MaxInt32
 func parsePos(s string) (line, col int, err error) {
 	l, c, ok := strings.Cut(s, ".")
 	if !ok {
-		return 0, 0, fmt.Errorf("malformed position %q", s)
+		return 0, 0, fmt.Errorf("malformed position %s", quote(s))
 	}
 	if line, err = strconv.Atoi(l); err != nil {
-		return 0, 0, fmt.Errorf("malformed position %q", s)
+		return 0, 0, fmt.Errorf("malformed position %s", quote(s))
 	}
 	if col, err = strconv.Atoi(c); err != nil {
-		return 0, 0, fmt.Errorf("malformed position %q", s)
+		return 0, 0, fmt.Errorf("malformed position %s", quote(s))
 	}
 	return line, col, nil
 }

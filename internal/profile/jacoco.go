@@ -48,7 +48,7 @@ type jacocoLine struct {
 func (JaCoCoParser) Parse(r io.Reader) (*Profile, error) {
 	var report jacocoReport
 	if err := xml.NewDecoder(r).Decode(&report); err != nil {
-		return nil, fmt.Errorf("jacoco: %w", err)
+		return nil, decodeError("jacoco", err)
 	}
 
 	files := map[string]map[int]int{} // path -> line -> summed ci
@@ -70,10 +70,10 @@ func (JaCoCoParser) Parse(r io.Reader) (*Profile, error) {
 				}
 				for _, l := range sf.Lines {
 					if l.Nr <= 0 || l.Nr > maxLineNumber {
-						return fmt.Errorf("jacoco: malformed line number %d in %s", l.Nr, path)
+						return fmt.Errorf("jacoco: malformed line number %d in %s", l.Nr, quote(path))
 					}
 					if l.MI < 0 || l.CI < 0 {
-						return fmt.Errorf("jacoco: negative instruction count in %s line %d", path, l.Nr)
+						return fmt.Errorf("jacoco: negative instruction count in %s line %d", quote(path), l.Nr)
 					}
 					if l.MI == 0 && l.CI == 0 {
 						continue // not executable

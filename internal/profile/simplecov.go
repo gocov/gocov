@@ -23,7 +23,7 @@ type simplecovSuite struct {
 func (SimpleCovParser) Parse(r io.Reader) (*Profile, error) {
 	var suites map[string]simplecovSuite
 	if err := json.NewDecoder(r).Decode(&suites); err != nil {
-		return nil, fmt.Errorf("simplecov: %w", err)
+		return nil, decodeError("simplecov", err)
 	}
 
 	files := map[string]map[int]int{} // path -> line -> summed hits
@@ -31,10 +31,10 @@ func (SimpleCovParser) Parse(r io.Reader) (*Profile, error) {
 		for name, raw := range s.Coverage {
 			counts, err := simplecovLines(raw)
 			if err != nil {
-				return nil, fmt.Errorf("simplecov: suite %q file %s: %w", suite, name, err)
+				return nil, fmt.Errorf("simplecov: suite %s file %s: %w", quote(suite), quote(name), err)
 			}
 			if len(counts) > maxLineNumber {
-				return nil, fmt.Errorf("simplecov: too many lines in %s", name)
+				return nil, fmt.Errorf("simplecov: too many lines in %s", quote(name))
 			}
 			path := normalizePath(name)
 			lines := files[path]
@@ -47,7 +47,7 @@ func (SimpleCovParser) Parse(r io.Reader) (*Profile, error) {
 					continue
 				}
 				if *c < 0 {
-					return nil, fmt.Errorf("simplecov: negative hit count in %s line %d", path, i+1)
+					return nil, fmt.Errorf("simplecov: negative hit count in %s line %d", quote(path), i+1)
 				}
 				lines[i+1] = addHits(lines[i+1], *c)
 			}

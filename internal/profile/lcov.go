@@ -52,16 +52,16 @@ func (LCOVParser) Parse(r io.Reader) (*Profile, error) {
 			// DA:<line>,<count>[,<checksum>]
 			line, rest, ok := strings.Cut(l[3:], ",")
 			if !ok {
-				return nil, fmt.Errorf("line %d: malformed DA record %q", lineNo, l)
+				return nil, fmt.Errorf("line %d: malformed DA record %s", lineNo, quote(l))
 			}
 			hits, _, _ := strings.Cut(rest, ",")
 			ln, err := strconv.Atoi(strings.TrimSpace(line))
 			if err != nil || ln <= 0 || ln > maxLineNumber {
-				return nil, fmt.Errorf("line %d: malformed DA line number %q", lineNo, line)
+				return nil, fmt.Errorf("line %d: malformed DA line number %s", lineNo, quote(line))
 			}
 			count, err := strconv.Atoi(strings.TrimSpace(hits))
 			if err != nil || count < 0 {
-				return nil, fmt.Errorf("line %d: malformed DA hit count %q", lineNo, hits)
+				return nil, fmt.Errorf("line %d: malformed DA hit count %s", lineNo, quote(hits))
 			}
 			cur[ln] = addHits(cur[ln], count)
 		case l == "end_of_record":
