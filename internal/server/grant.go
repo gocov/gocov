@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/store"
 )
 
@@ -42,8 +43,8 @@ const (
 // connectGrants lists the grant-backed forges. Whether a deployment
 // actually offers a grant is the connector's presence in core.Forges.
 var connectGrants = []*connectGrant{
-	{forge: "bitbucket", cookie: connectStateCookie},
-	{forge: "gitlab", cookie: glConnectStateCookie},
+	{forge: forge.Bitbucket, cookie: connectStateCookie},
+	{forge: forge.GitLab, cookie: glConnectStateCookie},
 }
 
 // connectGrantFor returns the grant description for a forge, nil for a
@@ -193,7 +194,7 @@ func (s *Server) connectDenied(w http.ResponseWriter, r *http.Request, g *connec
 // nothing of its own.
 func (s *Server) disconnectWorkspace(w http.ResponseWriter, r *http.Request, ws *store.Workspace) bool {
 	actor := currentUser(r).DisplayName
-	if ws.Forge == "github" {
+	if ws.Forge == forge.GitHub {
 		if err := s.githubDisconnect(r.Context(), ws, actor); err != nil {
 			s.internalError(w, "disconnecting workspace", err)
 			return false

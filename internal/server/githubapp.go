@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/gocov/gocov/internal/core"
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/store"
 )
 
@@ -180,7 +181,7 @@ func (s *Server) linkInstallation(r *http.Request, u *store.User, id int64) (str
 		s.log.Error("github app installation lookup", "installation", id, "err", err)
 		return connectOutcomeURL("install_unconfirmed", "", id), nil
 	}
-	ws, err := s.store.WorkspaceByPrefix(r.Context(), "github", login)
+	ws, err := s.store.WorkspaceByPrefix(r.Context(), forge.GitHub, login)
 	switch {
 	case err == nil:
 		return s.connectExisting(r, u, ws, login, id)
@@ -248,7 +249,7 @@ func (s *Server) connectNew(r *http.Request, u *store.User, login string, instal
 	}
 	token := core.NewToken()
 	ws := &store.Workspace{
-		Forge:                "github",
+		Forge:                forge.GitHub,
 		Prefix:               login,
 		Token:                token,
 		DefaultBranch:        "main",
@@ -256,7 +257,7 @@ func (s *Server) connectNew(r *http.Request, u *store.User, login string, instal
 	}
 	if err := s.store.RegisterWorkspace(r.Context(), ws, u.ID); err != nil {
 		// A concurrent claim may have won the create race; link to it.
-		if existing, lookupErr := s.store.WorkspaceByPrefix(r.Context(), "github", login); lookupErr == nil {
+		if existing, lookupErr := s.store.WorkspaceByPrefix(r.Context(), forge.GitHub, login); lookupErr == nil {
 			return s.connectExisting(r, u, existing, login, installationID)
 		}
 		return "", fmt.Errorf("registering workspace: %w", err)
@@ -284,7 +285,7 @@ func (s *Server) githubDisconnect(ctx context.Context, ws *store.Workspace, acto
 // forge workspace snapshot — the same server-side rule the register flow
 // enforces.
 func inForgeWorkspaces(u *store.User, login string) bool {
-	if u.Forge != "github" {
+	if u.Forge != forge.GitHub {
 		return false
 	}
 	return slices.Contains(u.ForgeWorkspaces, login)

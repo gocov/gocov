@@ -11,6 +11,7 @@ import (
 	"net/url"
 
 	"github.com/gocov/gocov/internal/auth"
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/rest"
 )
 
@@ -45,7 +46,7 @@ func New(key, secret string) *Provider {
 	}
 }
 
-func (p *Provider) Name() string { return "bitbucket" }
+func (p *Provider) Name() string { return forge.Bitbucket }
 
 func (p *Provider) authBase() string { return cmp.Or(p.AuthBaseURL, DefaultAuthBaseURL) }
 

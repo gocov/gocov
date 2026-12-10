@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/gocov/gocov/internal/config"
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/readapi"
 )
 
@@ -145,11 +146,11 @@ func fetchReport(q reportQuery, env envFunc, git gitFunc, doer httpDoer) ([]byte
 func detectForge(env envFunc, git gitFunc) string {
 	switch {
 	case env("GITHUB_ACTIONS") == "true":
-		return "github"
+		return forge.GitHub
 	case env("BITBUCKET_REPO_FULL_NAME") != "":
-		return "bitbucket"
+		return forge.Bitbucket
 	case env("GITLAB_CI") == "true":
-		return "gitlab"
+		return forge.GitLab
 	}
 	// CIRCLE_* variables count only beside the CIRCLECI marker, as in
 	// circleBuild. A git that fails answers "", which matches no host.
@@ -160,9 +161,9 @@ func detectForge(env envFunc, git gitFunc) string {
 	if remote == "" {
 		remote, _ = git("remote", "get-url", "origin")
 	}
-	for host, forge := range map[string]string{"github.com": "github", "gitlab.com": "gitlab", "bitbucket.org": "bitbucket"} {
+	for host, name := range map[string]string{"github.com": forge.GitHub, "gitlab.com": forge.GitLab, "bitbucket.org": forge.Bitbucket} {
 		if strings.Contains(remote, host) {
-			return forge
+			return name
 		}
 	}
 	return ""

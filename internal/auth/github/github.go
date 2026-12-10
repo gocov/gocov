@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/gocov/gocov/internal/auth"
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/rest"
 )
 
@@ -46,7 +47,7 @@ func New(key, secret string) *Provider {
 	}
 }
 
-func (p *Provider) Name() string { return "github" }
+func (p *Provider) Name() string { return forge.GitHub }
 
 func (p *Provider) authBase() string { return cmp.Or(p.AuthBaseURL, DefaultAuthBaseURL) }
 

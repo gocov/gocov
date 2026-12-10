@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/store"
 )
 
@@ -65,13 +66,13 @@ func (s *Store) UpdateWorkspace(_ context.Context, w *store.Workspace) error {
 	return nil
 }
 
-func (s *Store) SetWorkspaceGrant(_ context.Context, workspaceID int64, forge string, g store.Grant) error {
+func (s *Store) SetWorkspaceGrant(_ context.Context, workspaceID int64, forgeName string, g store.Grant) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, ok := s.workspaces[workspaceID]
 	// Mirror postgres: only Bitbucket and GitLab have grant columns, and
 	// only on a workspace of that forge.
-	if !ok || w.Forge != forge || (forge != "bitbucket" && forge != "gitlab") {
+	if !ok || w.Forge != forgeName || (forgeName != forge.Bitbucket && forgeName != forge.GitLab) {
 		return store.ErrNotFound
 	}
 	w.Grant = g
@@ -81,19 +82,19 @@ func (s *Store) SetWorkspaceGrant(_ context.Context, workspaceID int64, forge st
 func (s *Store) SetGitHubAppBroken(_ context.Context, workspaceID, installationID int64, broken bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if w, ok := s.workspaces[workspaceID]; ok && w.Forge == "github" && installationID != 0 && w.GitHubInstallationID == installationID {
+	if w, ok := s.workspaces[workspaceID]; ok && w.Forge == forge.GitHub && installationID != 0 && w.GitHubInstallationID == installationID {
 		w.GitHubAppBroken = broken
 	}
 	return nil
 }
 
-func (s *Store) MarkWorkspaceGrantBroken(_ context.Context, workspaceID int64, forge, account string) error {
-	if forge != "bitbucket" && forge != "gitlab" {
+func (s *Store) MarkWorkspaceGrantBroken(_ context.Context, workspaceID int64, forgeName, account string) error {
+	if forgeName != forge.Bitbucket && forgeName != forge.GitLab {
 		return store.ErrNotFound
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if w, ok := s.workspaces[workspaceID]; ok && w.Forge == forge && account != "" &&
+	if w, ok := s.workspaces[workspaceID]; ok && w.Forge == forgeName && account != "" &&
 		w.Grant.Account == account && w.Grant.RefreshToken != "" {
 		w.Grant.Broken = true
 	}

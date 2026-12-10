@@ -181,7 +181,7 @@ func (s *Server) authTokenless(w http.ResponseWriter, r *http.Request) (*tokenle
 
 	// The repo must already be tracked: tokenless callers are anonymous
 	// and may not register anything.
-	repo, err := s.store.RepoBySlug(ctx, "github", claim.RepoSlug)
+	repo, err := s.store.RepoBySlug(ctx, forge.GitHub, claim.RepoSlug)
 	if errors.Is(err, store.ErrNotFound) {
 		httpError(w, http.StatusNotFound, "repo %q is not tracked on this server; tokenless uploads cannot register repos", claim.RepoSlug)
 		return nil, nil, false
@@ -191,12 +191,12 @@ func (s *Server) authTokenless(w http.ResponseWriter, r *http.Request) (*tokenle
 		return nil, nil, false
 	}
 	claim.RepoSlug = repo.Slug // canonical casing for the API paths
-	if repo.Forge != "github" {
+	if repo.Forge != forge.GitHub {
 		httpError(w, http.StatusForbidden, "tokenless uploads are GitHub-only; %s is on %s", repo.Slug, repo.Forge)
 		return nil, nil, false
 	}
 	// Everything that costs nothing comes before an attempt is charged.
-	ws := s.forges.WorkspaceFor(ctx, repo.Slug, "github")
+	ws := s.forges.WorkspaceFor(ctx, repo.Slug, forge.GitHub)
 	if ws == nil || ws.GitHubInstallationID == 0 {
 		httpError(w, http.StatusForbidden, "tokenless uploads need the gocov GitHub App installed on %s; a workspace owner can connect it from the workspace settings", ownerOf(repo.Slug))
 		return nil, nil, false
@@ -211,7 +211,7 @@ func (s *Server) authTokenless(w http.ResponseWriter, r *http.Request) (*tokenle
 		}
 		return &tokenlessClaim{runID: claim.RunID, runAttempt: claim.RunAttempt}, repo, true
 	}
-	if !s.tokenless.allow("github", repo.Slug, now) {
+	if !s.tokenless.allow(forge.GitHub, repo.Slug, now) {
 		httpError(w, http.StatusTooManyRequests, "tokenless upload rate limit reached for %s; try again later", repo.Slug)
 		return nil, nil, false
 	}

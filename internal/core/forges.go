@@ -44,7 +44,7 @@ type Forges struct {
 // need. The caches live for the process: they hold access tokens only,
 // so losing them costs one refresh, never a reconnect.
 // grants holds the grant-backed connectors the deployment configured, by
-// forge name ("bitbucket", "gitlab"); a forge without one offers no
+// forge name (forge.Bitbucket, forge.GitLab); a forge without one offers no
 // one-click connect.
 func NewForges(st store.Store, log *slog.Logger, baseURL string, app GitHubApp, grants map[string]GrantConnect) *Forges {
 	f := &Forges{
@@ -204,7 +204,7 @@ func (f *Forges) For(ctx context.Context, repo *store.Repo) forge.Forge {
 // Capable reports whether a one-click connection could supply
 // credentials for the forge — the gate for the extra workspace lookup.
 func (f *Forges) Capable(forgeName string) bool {
-	return (f.GitHubApp != nil && forgeName == "github") || f.grants[forgeName] != nil
+	return (f.GitHubApp != nil && forgeName == forge.GitHub) || f.grants[forgeName] != nil
 }
 
 // Connected returns the workspace's one-click-connected client —
@@ -260,8 +260,8 @@ func (f *Forges) LookupWorkspace(ctx context.Context, slug, forgeName string) (*
 // tokens still honored further down the chain. A transient mint failure
 // only logs and falls through the same way.
 func (f *Forges) installationForge(ctx context.Context, ws *store.Workspace, forgeName string) forge.Forge {
-	if f.GitHubApp == nil || ws == nil || forgeName != "github" ||
-		ws.Forge != "github" || ws.GitHubInstallationID == 0 {
+	if f.GitHubApp == nil || ws == nil || forgeName != forge.GitHub ||
+		ws.Forge != forge.GitHub || ws.GitHubInstallationID == 0 {
 		return nil
 	}
 	fg, err := f.GitHubApp.ForgeClient(ctx, ws.GitHubInstallationID)
@@ -471,7 +471,7 @@ func (f *Forges) HasConnection(ctx context.Context, repo *store.Repo) bool {
 	if ws == nil {
 		return false
 	}
-	if f.GitHubApp != nil && ws.Forge == "github" && ws.GitHubInstallationID != 0 && !ws.GitHubAppBroken {
+	if f.GitHubApp != nil && ws.Forge == forge.GitHub && ws.GitHubInstallationID != 0 && !ws.GitHubAppBroken {
 		return true
 	}
 	return f.grants[ws.Forge] != nil && ws.Grant.Account != "" && !ws.Grant.Broken

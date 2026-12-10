@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gocov/gocov/internal/core"
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/hosted"
 	"github.com/gocov/gocov/internal/store"
 )
@@ -133,9 +134,9 @@ const appAccount = "gocov[bot]"
 // place that knows which columns belong to which forge.
 func forgeConnection(ws *store.Workspace) (connected, broken bool, account string) {
 	switch ws.Forge {
-	case "github":
+	case forge.GitHub:
 		return ws.GitHubInstallationID != 0, ws.GitHubAppBroken, ""
-	case "bitbucket", "gitlab":
+	case forge.Bitbucket, forge.GitLab:
 		return ws.Grant.Account != "", ws.Grant.Broken, ws.Grant.Account
 	}
 	return false, false, ""
@@ -162,7 +163,7 @@ func (s *Server) connectURL(r *http.Request, ws *store.Workspace) string {
 	if !s.forges.Capable(ws.Forge) {
 		return ""
 	}
-	if ws.Forge == "github" {
+	if ws.Forge == forge.GitHub {
 		return s.githubInstallURL(r)
 	}
 	return workspaceConnectURL(ws)

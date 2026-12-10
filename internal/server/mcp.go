@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/mcp"
 	"github.com/gocov/gocov/internal/readapi"
 	"github.com/gocov/gocov/internal/store"
@@ -28,7 +29,7 @@ import (
 var getReportSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"forge":  map[string]any{"type": "string", "enum": []string{"github", "gitlab", "bitbucket"}, "description": "the forge the repo lives on"},
+		"forge":  map[string]any{"type": "string", "enum": []string{forge.GitHub, forge.GitLab, forge.Bitbucket}, "description": "the forge the repo lives on"},
 		"repo":   map[string]any{"type": "string", "description": "repo slug, workspace/repo, e.g. gocov/gocov"},
 		"commit": map[string]any{"type": "string", "description": "commit SHA; without it, the newest report on branch"},
 		"branch": map[string]any{"type": "string", "description": "the branch to read the newest report on (default: the repo's default branch)"},

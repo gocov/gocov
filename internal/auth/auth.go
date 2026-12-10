@@ -24,7 +24,7 @@ type Identity struct {
 
 // Provider implements one forge's OAuth 2.0 authorization-code flow.
 type Provider interface {
-	// Name is the forge name, e.g. "bitbucket"; it doubles as the URL
+	// Name is the forge name, e.g. forge.Bitbucket; it doubles as the URL
 	// segment of the login routes.
 	Name() string
 	// AuthorizeURL is the consent-screen URL the login button redirects to.
