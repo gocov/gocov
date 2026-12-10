@@ -91,6 +91,15 @@ func TestUnstorable(t *testing.T) {
 	if s, found := Unstorable(r); found {
 		t.Errorf("an unexported field was read: %q", s)
 	}
+	// An embedded struct's exported fields are set like any other, by a
+	// decoder too, even when the struct's own name is not exported.
+	type embedding struct {
+		inner
+		ID int
+	}
+	if s, found := Unstorable(embedding{inner: inner{Name: bad}}); !found || s != bad {
+		t.Errorf("a field of an embedded struct: Unstorable = %q, %v; want %q", s, found, bad)
+	}
 	if s, found := Unstorable("\xff"); !found || s != "\xff" {
 		t.Errorf("Unstorable(a bare string) = %q, %v", s, found)
 	}

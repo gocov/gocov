@@ -56,8 +56,9 @@ func unstorable(v reflect.Value) (string, bool) {
 	case reflect.Struct:
 		for i := range v.NumField() {
 			// Only what a decoder or a caller can set: a time.Time's
-			// insides, say, are not text anyone sent.
-			if !v.Type().Field(i).IsExported() {
+			// insides, say, are not text anyone sent. An embedded struct
+			// is looked into whatever its name, for its exported fields.
+			if f := v.Type().Field(i); !f.IsExported() && !f.Anonymous {
 				continue
 			}
 			if s, found := unstorable(v.Field(i)); found {
