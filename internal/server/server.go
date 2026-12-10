@@ -355,8 +355,7 @@ func urlIsText(u *url.URL) bool {
 	if u.RawQuery == "" {
 		return true
 	}
-	_, found := text.Unstorable(u.Query())
-	return !found
+	return !text.Unstorable(u.Query())
 }
 
 // handleNotFound is the catch-all for paths no route claims. Browser

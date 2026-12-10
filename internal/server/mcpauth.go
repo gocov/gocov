@@ -441,7 +441,7 @@ func (s *Server) handleAPIMCPApprove(w http.ResponseWriter, r *http.Request) {
 	// only now, and can spell what the consent page's own URL could not
 	// have carried (ServeHTTP): the challenge is kept with the code.
 	q, err := url.ParseQuery(strings.TrimPrefix(body.Query, "?"))
-	if _, notText := text.Unstorable(q); err != nil || notText {
+	if err != nil || text.Unstorable(q) {
 		invalid(w, "This sign-in link is not one gocov issued, or it was changed on the way.")
 		return
 	}
@@ -476,8 +476,7 @@ func (s *Server) handleMCPToken(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAPIBody)
 	// A form body is the one place besides the upload's where escapes are
 	// resolved after ServeHTTP has looked at the URL.
-	err := r.ParseForm()
-	if _, notText := text.Unstorable(r.PostForm); err != nil || notText {
+	if err := r.ParseForm(); err != nil || text.Unstorable(r.PostForm) {
 		s.oauthError(w, http.StatusBadRequest, "invalid_request", "malformed request")
 		return
 	}

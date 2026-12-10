@@ -111,7 +111,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		httpError(w, http.StatusBadRequest, "malformed request body")
 		return false
 	}
-	if _, found := text.Unstorable(v); found {
+	if text.Unstorable(v) {
 		httpError(w, http.StatusBadRequest, "malformed request body: a NUL byte in a string")
 		return false
 	}
