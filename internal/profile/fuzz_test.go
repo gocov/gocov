@@ -34,8 +34,11 @@ func FuzzParsers(f *testing.F) {
 		f.Add([]byte(tc.input))
 	}
 	// A path one byte too long: a mutation away from the longest kept.
-	for _, report := range oneFileReports {
-		f.Add([]byte(report(pathOfLen(MaxPathLen + 1))))
+	// In the registry's order, so that a seed keeps its number.
+	for _, format := range formats {
+		if report, ok := oneFileReports[format.Name]; ok {
+			f.Add([]byte(report(pathOfLen(MaxPathLen + 1))))
+		}
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if name := Detect(data); name != "" {

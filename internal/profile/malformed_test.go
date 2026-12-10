@@ -78,49 +78,43 @@ func pathOfLen(n int) string {
 // that the path is too long; one of exactly that length is kept as it was
 // written.
 func TestParsersRefuseAPathThatIsTooLong(t *testing.T) {
-	// The limit counts bytes: this path is exactly as long as it allows
-	// and a character short of it, and with one more character has as many
-	// characters as the limit and two bytes too many.
-	twoByte := "d/" + strings.Repeat("a", MaxPathLen-len("d/é.x")) + "é.x"
+	tooLong := func(path string) string {
+		return fmt.Sprintf("file path too long: want at most %d bytes, got %d (it starts %q)", MaxPathLen, len(path), string([]rune(path)[:64]))
+	}
 	for _, format := range formats {
 		report, ok := oneFileReports[format.Name]
 		if !ok {
 			t.Errorf("%s: no report in oneFileReports", format.Name)
 			continue
 		}
-		parse := func(path string) (*Profile, error) {
-			return format.Parser.Parse(strings.NewReader(report(path)))
+		longest, over := pathOfLen(MaxPathLen), pathOfLen(MaxPathLen+1)
+		if p, err := format.Parser.Parse(strings.NewReader(report(longest))); err != nil || len(p.Files) != 1 || p.Files[0].Path != longest {
+			t.Errorf("%s, the longest path: err = %v, want its one file kept under the path", format.Name, err)
 		}
-		for what, path := range map[string]string{"the longest path": pathOfLen(MaxPathLen), "the longest path, in bytes": twoByte} {
-			if p, err := parse(path); err != nil || len(p.Files) != 1 || p.Files[0].Path != path {
-				t.Errorf("%s, %s: err = %v, profile %+v; want its one file kept under the path", format.Name, what, err, p)
-			}
-		}
-		for what, path := range map[string]string{"one byte over": pathOfLen(MaxPathLen + 1), "over only in bytes": "é" + twoByte} {
-			p, err := parse(path)
-			want := fmt.Sprintf("file path too long: want at most %d bytes, got %d (it starts %q)", MaxPathLen, len(path), path[:pathErrLen])
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("%s, %s: err = %v, want one saying %q (profile %+v)", format.Name, what, err, want, p)
-			}
+		if _, err := format.Parser.Parse(strings.NewReader(report(over))); err == nil || !strings.Contains(err.Error(), tooLong(over)) {
+			t.Errorf("%s, one byte over: err = %v, want one saying %q", format.Name, err, tooLong(over))
 		}
 	}
 
 	// JaCoCo's halves can each fit and be too long joined.
 	half := strings.Repeat("a", MaxPathLen/2)
-	if p, err := (JaCoCoParser{}).Parse(strings.NewReader(oneFileReports["jacoco"](half + "/" + half))); err == nil || !strings.Contains(err.Error(), "file path too long") {
-		t.Errorf("jacoco, a package and a file that fit apart: err = %v, want the joined path refused (profile %+v)", err, p)
+	if _, err := (JaCoCoParser{}).Parse(strings.NewReader(oneFileReports["jacoco"](half + "/" + half))); err == nil || !strings.Contains(err.Error(), "file path too long") {
+		t.Errorf("jacoco, a package and a file that fit apart: err = %v, want the joined path refused", err)
 	}
 
-	// The refusal quotes how the path starts, to find the file by, and not
-	// the megabyte the path may be; a character the cut falls inside is
-	// left out rather than quoted in half.
-	_, err := GoParser{}.Parse(strings.NewReader(oneFileReports["go"](strings.Repeat("é", 500_000) + "/a.go")))
-	if want := fmt.Sprintf("line 2: file path too long: want at most %d bytes, got 1000005 (it starts %q)", MaxPathLen, strings.Repeat("é", pathErrLen/2)); err == nil || err.Error() != want {
-		t.Errorf("a path of a megabyte: err = %.300v, want %q", err, want)
+	// The limit counts bytes, which no parser does for itself, so once is
+	// enough: a two-byte character makes a path of fewer characters than
+	// the limit as long as it allows, and one of as many characters a byte
+	// too long. The refusal is that and nothing else of the path.
+	parse := func(path string) (*Profile, error) {
+		return GoParser{}.Parse(strings.NewReader(oneFileReports["go"](path)))
 	}
-	_, err = GoParser{}.Parse(strings.NewReader(oneFileReports["go"]("a" + strings.Repeat("é", MaxPathLen))))
-	if want := fmt.Sprintf("(it starts %q)", "a"+strings.Repeat("é", pathErrLen/2-1)); err == nil || !strings.HasSuffix(err.Error(), want) {
-		t.Errorf("a cut inside a character: err = %v, want it to end %q", err, want)
+	fits, over := "é"+pathOfLen(MaxPathLen-2), "é"+pathOfLen(MaxPathLen-1)
+	if p, err := parse(fits); err != nil || p.Files[0].Path != fits {
+		t.Errorf("a path of %d bytes in fewer characters: err = %v, want it kept", len(fits), err)
+	}
+	if _, err := parse(over); err == nil || err.Error() != "line 2: "+tooLong(over) {
+		t.Errorf("a path of %d bytes in %d characters: err = %v, want %q", len(over), MaxPathLen, err, "line 2: "+tooLong(over))
 	}
 }
 

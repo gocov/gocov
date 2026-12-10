@@ -308,8 +308,7 @@ func uploadFileReadsOneFile(t *testing.T, newStore func(*testing.T) store.Store)
 
 // A file at a path of profile.MaxPathLen bytes is kept and comes back from
 // every read of an upload's files, which is what holds that limit inside
-// what Postgres can index. The path is random, so that Postgres has
-// nothing to compress it by.
+// what Postgres can index.
 func longestPathIsKept(t *testing.T, newStore func(*testing.T) store.Store) {
 	st := newStore(t)
 	ctx := t.Context()

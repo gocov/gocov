@@ -225,8 +225,7 @@ func randomText(n int) string {
 
 // A branch of store.MaxBranchLen bytes is kept and found again wherever a
 // branch is kept, which is what holds that limit inside what Postgres can
-// index. The name is random, so that Postgres has nothing to compress it
-// by.
+// index.
 func longestBranchIsKept(t *testing.T, newStore func(*testing.T) store.Store) {
 	st := newStore(t)
 	ctx := t.Context()
