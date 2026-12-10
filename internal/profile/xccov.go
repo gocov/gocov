@@ -95,7 +95,7 @@ func (XccovParser) Parse(r io.Reader) (*Profile, error) {
 			if e.ExecutionCount < 0 {
 				return fmt.Errorf("xccov: negative execution count in %s line %d", path, e.Line)
 			}
-			lines[e.Line] += e.ExecutionCount
+			lines[e.Line] = addHits(lines[e.Line], e.ExecutionCount)
 		}
 		return nil
 	})

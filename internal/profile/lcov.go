@@ -38,6 +38,9 @@ func (LCOVParser) Parse(r io.Reader) (*Profile, error) {
 			if path == "" {
 				return nil, fmt.Errorf("line %d: empty SF record", lineNo)
 			}
+			if !validPath(path) {
+				return nil, fmt.Errorf("line %d: malformed SF path %q", lineNo, path)
+			}
 			if files[path] == nil {
 				files[path] = map[int]int{}
 			}
@@ -60,7 +63,7 @@ func (LCOVParser) Parse(r io.Reader) (*Profile, error) {
 			if err != nil || count < 0 {
 				return nil, fmt.Errorf("line %d: malformed DA hit count %q", lineNo, hits)
 			}
-			cur[ln] += count
+			cur[ln] = addHits(cur[ln], count)
 		case l == "end_of_record":
 			cur = nil
 		default:
@@ -90,6 +93,9 @@ func fromLineHits(format string, files map[string]map[int]int) (*Profile, error)
 	for path, lines := range files {
 		if len(lines) == 0 {
 			continue
+		}
+		if !validPath(path) {
+			return nil, fmt.Errorf("%s: malformed file path %q", format, path)
 		}
 		p.Files = append(p.Files, File{Path: path, Blocks: blocksFromLineHits(lines)})
 	}

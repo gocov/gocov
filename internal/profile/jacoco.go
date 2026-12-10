@@ -72,10 +72,13 @@ func (JaCoCoParser) Parse(r io.Reader) (*Profile, error) {
 					if l.Nr <= 0 || l.Nr > maxLineNumber {
 						return fmt.Errorf("jacoco: malformed line number %d in %s", l.Nr, path)
 					}
+					if l.MI < 0 || l.CI < 0 {
+						return fmt.Errorf("jacoco: negative instruction count in %s line %d", path, l.Nr)
+					}
 					if l.MI == 0 && l.CI == 0 {
 						continue // not executable
 					}
-					lines[l.Nr] += l.CI
+					lines[l.Nr] = addHits(lines[l.Nr], l.CI)
 				}
 			}
 		}

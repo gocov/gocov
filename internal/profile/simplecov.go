@@ -49,7 +49,7 @@ func (SimpleCovParser) Parse(r io.Reader) (*Profile, error) {
 				if *c < 0 {
 					return nil, fmt.Errorf("simplecov: negative hit count in %s line %d", path, i+1)
 				}
-				lines[i+1] += *c
+				lines[i+1] = addHits(lines[i+1], *c)
 			}
 		}
 	}

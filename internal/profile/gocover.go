@@ -52,7 +52,7 @@ func (GoParser) Parse(r io.Reader) (*Profile, error) {
 		}
 		key := blockKey{b.StartLine, b.StartCol, b.EndLine, b.EndCol}
 		if existing, ok := blocks[key]; ok {
-			existing.Count += b.Count
+			existing.Count = addHits(existing.Count, b.Count)
 		} else {
 			blocks[key] = &b
 		}
@@ -83,7 +83,7 @@ func (GoParser) Parse(r io.Reader) (*Profile, error) {
 // The path may contain colons, so the position spec is found from the last colon.
 func parseGoLine(line string) (string, Block, error) {
 	path, rest, ok := strings.CutLast(line, ":")
-	if !ok || path == "" {
+	if !ok || !validPath(path) {
 		return "", Block{}, fmt.Errorf("malformed line %q", line)
 	}
 
@@ -112,6 +112,9 @@ func parseGoLine(line string) (string, Block, error) {
 	if b.NumStmts < 0 || b.Count < 0 {
 		return "", Block{}, fmt.Errorf("negative value in line %q", line)
 	}
+	if b.NumStmts > maxBlockStmts {
+		return "", Block{}, fmt.Errorf("implausible statement count in %q", line)
+	}
 	// Bogus line ranges would make every later block iteration (diff
 	// coverage, source rendering) spin over billions of lines.
 	if b.StartLine < 1 || b.EndLine < b.StartLine || b.EndLine > maxLineNumber {
@@ -123,6 +126,10 @@ func parseGoLine(line string) (string, Block, error) {
 // maxLineNumber bounds line numbers accepted from coverage input; no real
 // source file comes close.
 const maxLineNumber = 5_000_000
+
+// maxBlockStmts bounds the statements one block may claim, far above any
+// real one, so that a report's totals cannot be made to overflow.
+const maxBlockStmts = 1 << 31
 
 func parsePos(s string) (line, col int, err error) {
 	l, c, ok := strings.Cut(s, ".")

@@ -6,7 +6,9 @@ package profile
 import (
 	"bytes"
 	"io"
+	"math"
 	"strings"
+	"unicode/utf8"
 )
 
 // Block is a contiguous range of statements with a hit count. Line and
@@ -128,6 +130,24 @@ func Detect(data []byte) string {
 		return "cobertura"
 	}
 	return ""
+}
+
+// validPath reports whether a report's file path is one the pipeline can
+// keep: not empty, and text a database column holds, which a NUL byte and
+// invalid UTF-8 are not. A parser refuses a report with any other path, so
+// the upload is answered as malformed rather than failing at the store.
+func validPath(p string) bool {
+	return p != "" && utf8.ValidString(p) && !strings.ContainsRune(p, 0)
+}
+
+// addHits sums two hit counts without wrapping. A report merged from many
+// runs can carry counts near the top of the range, and a sum that wrapped
+// below zero would read as a line never hit.
+func addHits(a, b int) int {
+	if sum := a + b; sum >= a {
+		return sum
+	}
+	return math.MaxInt
 }
 
 // normalizePath turns a report path into the slash-separated form the
