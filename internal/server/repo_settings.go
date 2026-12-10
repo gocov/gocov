@@ -198,15 +198,9 @@ func (s *Server) handleAPIRepoSettingsSave(w http.ResponseWriter, r *http.Reques
 	if !readJSON(w, r, &in) {
 		return
 	}
-	branch := strings.TrimSpace(in.DefaultBranch)
-	if branch == "" {
-		invalid(w, "Base branch cannot be empty.")
-		return
-	}
-	// An upload that names no branch is stored under this one, and the
-	// store keeps none longer.
-	if len(branch) > store.MaxBranchLen {
-		invalid(w, fmt.Sprintf("Base branch cannot be longer than %d bytes.", store.MaxBranchLen))
+	branch, errLabel := validBranch("Base branch", in.DefaultBranch)
+	if errLabel != "" {
+		invalid(w, errLabel)
 		return
 	}
 	gate, errLabel := validGate(in.Gate.gate())

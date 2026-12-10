@@ -1304,39 +1304,40 @@ func TestUploadRefusesAFieldThatIsNotText(t *testing.T) {
 }
 
 // A branch, a pull request id and a path prefix are kept as they are sent,
-// and each has a length, in bytes, it may not pass. The branch's is the
-// one that failed: uploads, commit reports and test runs are indexed by
-// branch, Postgres bounds an index row at about 2.7 KB, and an upload with
-// a longer branch ended at the store with a 500 where the request was
-// malformed. The refusal names the field and keeps nothing; a value of
+// and each has a length, in bytes, it may not pass (store.MaxBranchLen
+// says why the branch's matters: an upload with a longer one used to end
+// in a 500). The refusal names the field and keeps nothing; a value of
 // exactly the length is kept as it was sent.
 func TestUploadRefusesAFieldThatIsTooLong(t *testing.T) {
 	f := newFixture(t, nil)
 	ctx := t.Context()
 	limits := map[string]int{"branch": store.MaxBranchLen, "pr_id": maxPRIDLen, "path_prefix": maxPathPrefixLen}
-	refused := func(what string, rec *httptest.ResponseRecorder, field string, got int) {
+	// with is an upload's fields with one of them set.
+	with := func(field, value string) map[string]string {
+		fields := map[string]string{"commit": "c1", "branch": "main"}
+		fields[field] = value
+		return fields
+	}
+	refused := func(what string, rec *httptest.ResponseRecorder, field, sent string) {
 		t.Helper()
-		want := fmt.Sprintf("invalid %s: want at most %d bytes, got %d", field, limits[field], got)
+		want := fmt.Sprintf("invalid %s: want at most %d bytes, got %d", field, limits[field], len(sent))
 		if rec.Code != http.StatusBadRequest || decodeJSON[map[string]string](t, rec)["error"] != want {
 			t.Errorf("%s: status = %d, body = %s; want 400 %q", what, rec.Code, rec.Body, want)
 		}
 	}
 	for field, limit := range limits {
-		fields := map[string]string{"commit": "c1", "branch": "main"}
-		fields[field] = strings.Repeat("b", limit+1)
-		refused("an upload, one byte over", doUpload(t, f, "secret-token", fields, testProfile), field, limit+1)
-		// The limit is the store's, which counts bytes: half as many
-		// two-byte characters are as long.
-		fields[field] = strings.Repeat("é", limit/2+1)
-		refused("an upload, over only in bytes", doUpload(t, f, "secret-token", fields, testProfile), field, limit+2)
+		// One byte over, and over only in bytes: the limit is the store's,
+		// which counts those, and half as many two-byte characters are as
+		// long.
+		for _, long := range []string{strings.Repeat("b", limit+1), strings.Repeat("é", limit/2+1)} {
+			refused("an upload", doUpload(t, f, "secret-token", with(field, long), testProfile), field, long)
+		}
 	}
 	// Test results read the branch and the pull request through the same
 	// door.
 	for _, field := range []string{"branch", "pr_id"} {
-		fields := map[string]string{"commit": "c1", "branch": "main"}
-		fields[field] = strings.Repeat("b", limits[field]+1)
-		body, contentType := multipartFiles(t, fields, postedFile{"reports", "junit.xml", `<testsuite><testcase name="a"/></testsuite>`})
-		refused("test results", postMultipart(f, "/api/v1/test-results", "secret-token", body, contentType), field, limits[field]+1)
+		long := strings.Repeat("b", limits[field]+1)
+		refused("test results", postTestResults(t, f, "secret-token", with(field, long), report(junitReport)), field, long)
 	}
 	if uploads, err := f.store.ListUploads(ctx, f.repo.ID, 0, 0); err != nil || len(uploads) != 0 {
 		t.Errorf("uploads kept after the refusals: %d, %v", len(uploads), err)
@@ -1361,9 +1362,7 @@ func TestUploadRefusesAFieldThatIsTooLong(t *testing.T) {
 	if u.Branch != longest["branch"] || u.PRID != longest["pr_id"] || u.PathPrefix != longest["path_prefix"] {
 		t.Errorf("kept a branch of %d bytes, a pr_id of %d and a path_prefix of %d; want each as sent", len(u.Branch), len(u.PRID), len(u.PathPrefix))
 	}
-	body, contentType := multipartFiles(t, map[string]string{"commit": "c1", "branch": longest["branch"], "pr_id": longest["pr_id"]},
-		postedFile{"reports", "junit.xml", `<testsuite><testcase name="a"/></testsuite>`})
-	if rec := postMultipart(f, "/api/v1/test-results", "secret-token", body, contentType); rec.Code != http.StatusCreated {
+	if rec := postTestResults(t, f, "secret-token", longest, report(junitReport)); rec.Code != http.StatusCreated {
 		t.Errorf("test results with each field at its limit: status = %d, body = %s", rec.Code, rec.Body)
 	}
 
@@ -1374,7 +1373,8 @@ func TestUploadRefusesAFieldThatIsTooLong(t *testing.T) {
 	if err := f.store.UpdateRepo(ctx, f.repo); err != nil {
 		t.Fatal(err)
 	}
-	refused("an upload onto a default branch that is too long", doUpload(t, f, "secret-token", map[string]string{"commit": "c2"}, testProfile), "branch", store.MaxBranchLen+1)
+	refused("an upload onto a default branch that is too long",
+		doUpload(t, f, "secret-token", map[string]string{"commit": "c2"}, testProfile), "branch", f.repo.DefaultBranch)
 }
 
 // Who uploaded, and the commit's subject and author, are only ever shown.

@@ -209,11 +209,10 @@ func namesAreScopedPerForge(t *testing.T, newStore func(*testing.T) store.Store)
 	}
 }
 
-// A branch of store.MaxBranchLen bytes, the longest a request may name, is
-// kept and found again wherever a branch is kept. Uploads, commit reports
-// and test runs are indexed by it, and Postgres bounds an index row, so
-// the limit has to stay inside what the index holds: the name here is
-// random, which leaves Postgres nothing to compress it by.
+// A branch of store.MaxBranchLen bytes is kept and found again wherever a
+// branch is kept, which is what holds that limit inside what Postgres can
+// index. The name is random, so that Postgres has nothing to compress it
+// by.
 func longestBranchIsKept(t *testing.T, newStore func(*testing.T) store.Store) {
 	st := newStore(t)
 	ctx := t.Context()

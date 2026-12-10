@@ -130,11 +130,9 @@ func uploadLifecycle(t *testing.T, newStore func(*testing.T) store.Store) {
 	}
 }
 
-// An offset past the oldest upload is an empty list, however far past.
-// One below zero is no place in a listing: Postgres refuses the query
-// (OFFSET must not be negative), so every store answers it with an error,
-// and a caller whose arithmetic wrapped fails its tests on the in-memory
-// store as it fails against the database.
+// An offset past the oldest upload is an empty list, however far past,
+// and one below zero is an error in every store, as it is to Postgres
+// (OFFSET must not be negative).
 func uploadOffsetOutOfRange(t *testing.T, newStore func(*testing.T) store.Store) {
 	st := newStore(t)
 	ctx := t.Context()

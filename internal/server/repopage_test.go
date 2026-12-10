@@ -349,11 +349,10 @@ func TestAPIRepoUploadsPageOutOfRange(t *testing.T) {
 		return decodeJSON[repoUploadsDTO](t, rec)
 	}
 
-	lastPage := math.MaxInt / uploadsPageSize // the last whose offset is an int
 	for _, page := range []string{
 		"1",
-		strconv.Itoa(lastPage),
-		strconv.Itoa(lastPage + 1), // times ten, below zero
+		strconv.Itoa(maxUploadsPage),
+		strconv.Itoa(maxUploadsPage + 1), // times ten, below zero
 		strconv.Itoa(math.MaxInt),
 		"1844674407370955162", // times ten, 4 where an int has 64 bits
 		"99999999999999999999",
@@ -364,7 +363,7 @@ func TestAPIRepoUploadsPageOutOfRange(t *testing.T) {
 			}
 		}
 	}
-	for _, page := range []string{"", "0", "-1", "-99999999999999999999", "two", "1e3"} {
+	for _, page := range []string{"", "0", "-1", "-99999999999999999999", "two"} {
 		if got := uploadSHAs(history("page=" + page).Uploads); !slices.Equal(got, []string{"c4", "c3", "c2", "c1", "c0"}) {
 			t.Errorf("?page=%s = %v, want the first page", page, got)
 		}

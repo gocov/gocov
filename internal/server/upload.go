@@ -473,10 +473,9 @@ func (s *Server) readUploadTarget(w http.ResponseWriter, r *http.Request, auth u
 		return nil, false
 	}
 	// A branch and a pull request id are kept as they are sent: neither has
-	// a shape to be held to, only a length. The branch's is the store's
-	// (store.MaxBranchLen): a longer one fails the write, which made the
-	// upload a 500. It is checked as resolved, so a default branch saved
-	// before the settings forms had the limit is refused here too.
+	// a shape to be held to, only a length. The branch is checked as
+	// resolved, so a default branch saved before the settings forms had the
+	// limit is refused here too.
 	if !fieldFits(w, "branch", t.branch, store.MaxBranchLen) || !fieldFits(w, "pr_id", t.prID, maxPRIDLen) {
 		return nil, false
 	}
