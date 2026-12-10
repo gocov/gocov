@@ -109,9 +109,16 @@ func TestUIAPIMatchesTheWebTypes(t *testing.T) {
 		}
 	}
 
-	filled := map[string]bool{}
+	filled, millis := map[string]bool{}, map[string]bool{}
 	for _, s := range samples {
-		markFilled(decodeSample(t, s), s.tsType, filled)
+		v := decodeSample(t, s)
+		markFilled(v, s.tsType, filled)
+		millisFields(v, millis)
+	}
+	for _, field := range slices.Sorted(maps.Keys(millis)) {
+		if !measuredFields[field] && !reportedMillis[field] {
+			t.Errorf("%s counts milliseconds: list it in measuredFields if the server times it, in reportedMillis if it comes from the upload", field)
+		}
 	}
 	for _, field := range slices.Sorted(maps.Keys(filled)) {
 		_, known := unfilledFields[field]
@@ -364,8 +371,20 @@ func renderContract(t *testing.T, samples []contractSample) []byte {
 	return b.Bytes()
 }
 
-// fixTimes replaces every RFC 3339 timestamp and every date in a decoded
-// response.
+// measuredFields are the fields a server times on the machine it runs on.
+// An upload takes under a millisecond on a laptop and a millisecond or two
+// under the race detector on a CI runner, so the file holds 0 for each.
+// reportedMillis are the other fields that count milliseconds: they come
+// from what was uploaded and are the same on every run. A new field ending
+// in _ms has to be in one of the two, so that nobody finds out which it is
+// from a failure on main.
+var (
+	measuredFields = map[string]bool{"process_ms": true}
+	reportedMillis = map[string]bool{"duration_ms": true}
+)
+
+// fixTimes replaces what the clock decides in a decoded response: every
+// RFC 3339 timestamp, every date, and every measured field.
 func fixTimes(v any) any {
 	switch v := v.(type) {
 	case string:
@@ -381,10 +400,46 @@ func fixTimes(v any) any {
 		}
 	case map[string]any:
 		for k := range v {
+			if measuredFields[k] {
+				v[k] = json.Number("0")
+				continue
+			}
 			v[k] = fixTimes(v[k])
 		}
 	}
 	return v
+}
+
+// millisFields collects the names of the fields under v that end in _ms.
+func millisFields(v any, into map[string]bool) {
+	switch v := v.(type) {
+	case []any:
+		for _, e := range v {
+			millisFields(e, into)
+		}
+	case map[string]any:
+		for k, e := range v {
+			if strings.HasSuffix(k, "_ms") {
+				into[k] = true
+			}
+			millisFields(e, into)
+		}
+	}
+}
+
+// What the clock decides in an answer does not reach the file, whatever
+// machine made it: a timestamp, a date, a time the server measured. A
+// duration the upload reported is the upload's, and stays.
+func TestContractSamplesHoldNothingOfTheClock(t *testing.T) {
+	got, err := json.Marshal(decodeSample(t, contractSample{origin: "a sample", json: []byte(
+		`{"received_at":"2031-05-06T07:08:09.123Z","date":"2031-05-06","process_ms":7,"duration_ms":7,"name":"2031"}`)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"date":"2026-01-02","duration_ms":7,"name":"2031","process_ms":0,"received_at":"2026-01-02T15:04:05Z"}`
+	if string(got) != want {
+		t.Errorf("sample = %s\nwant     %s", got, want)
+	}
 }
 
 // markFilled records, for every field under path in a decoded sample,
