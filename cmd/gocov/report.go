@@ -161,10 +161,17 @@ func detectForge(env envFunc, git gitFunc) string {
 	if remote == "" {
 		remote, _ = git("remote", "get-url", "origin")
 	}
-	for host, name := range map[string]string{"github.com": forge.GitHub, "gitlab.com": forge.GitLab, "bitbucket.org": forge.Bitbucket} {
-		if strings.Contains(remote, host) {
-			return name
-		}
+	// Only the remote's host decides, never its path, and a subdomain counts:
+	// the forges' SSH-over-443 hosts are ssh.github.com, altssh.gitlab.com
+	// and altssh.bitbucket.org. The dot in front makes one suffix test
+	// cover the domain itself and its subdomains, and not notgithub.com.
+	switch host := "." + hostFromRemote(remote); {
+	case strings.HasSuffix(host, ".github.com"):
+		return forge.GitHub
+	case strings.HasSuffix(host, ".gitlab.com"):
+		return forge.GitLab
+	case strings.HasSuffix(host, ".bitbucket.org"):
+		return forge.Bitbucket
 	}
 	return ""
 }

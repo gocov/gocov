@@ -229,6 +229,18 @@ func TestDetectForge(t *testing.T) {
 		{"a CircleCI clone URL left in a shell outside CircleCI", map[string]string{"CIRCLE_REPOSITORY_URL": "git@github.com:acme/widgets.git"}, remote("https://bitbucket.org/acme/widgets.git"), "bitbucket"},
 		{"a bitbucket.org remote", nil, remote("https://bitbucket.org/acme/widgets.git"), "bitbucket"},
 		{"a self-managed GitLab remote", nil, remote("git@git.example.com:acme/widgets.git"), ""},
+		{"an scp-style remote", nil, remote("git@gitlab.com:acme/widgets.git"), "gitlab"},
+		{"an ssh:// remote with a port", nil, remote("ssh://git@bitbucket.org:22/acme/widgets.git"), "bitbucket"},
+		{"a forge's SSH-over-443 host", nil, remote("ssh://git@ssh.github.com:443/acme/widgets.git"), "github"},
+		{"GitLab's SSH-over-443 host", nil, remote("ssh://git@altssh.gitlab.com:443/acme/widgets.git"), "gitlab"},
+		{"Bitbucket's SSH-over-443 host", nil, remote("ssh://git@altssh.bitbucket.org:443/acme/widgets.git"), "bitbucket"},
+		{"an SSH host alias, which only -forge can name", nil, remote("git@github.com-work:acme/widgets.git"), ""},
+		{"an https remote with credentials", nil, remote("https://x-access-token:s3cret@github.com/acme/widgets.git"), "github"},
+		{"a GitLab repo named after github.com", nil, remote("https://gitlab.com/acme/github.com-mirror.git"), "gitlab"},
+		{"a GitHub repo named after gitlab.com", nil, remote("git@github.com:acme/gitlab.com-mirror.git"), "github"},
+		{"a self-managed remote with a forge's host in its path", nil, remote("https://git.example.com/mirrors/github.com/widgets.git"), ""},
+		{"a host that only ends like a forge's", nil, remote("https://notgithub.com/acme/widgets.git"), ""},
+		{"a host that only starts like a forge's", nil, remote("git@github.com.example.org:acme/widgets.git"), ""},
 		{"no remote", nil, noGit, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

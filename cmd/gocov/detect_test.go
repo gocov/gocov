@@ -387,6 +387,35 @@ func TestSlugFromRemote(t *testing.T) {
 	}
 }
 
+func TestHostFromRemote(t *testing.T) {
+	tests := []struct {
+		remote string
+		want   string
+	}{
+		{"https://bitbucket.org/acme/widgets.git", "bitbucket.org"},
+		{"https://user:app-password@bitbucket.org/acme/widgets.git", "bitbucket.org"},
+		{"https://git.example.com:8443/acme/widgets.git", "git.example.com"},
+		{"ssh://git@bitbucket.org/acme/widgets.git", "bitbucket.org"},
+		{"ssh://git@git.example.com:2222/acme/widgets.git", "git.example.com"},
+		{"git@github.com:acme/widgets.git", "github.com"},
+		{"github.com:acme/widgets.git", "github.com"},
+		{"git@GitHub.com:acme/widgets.git\n", "github.com"},
+		{"/srv/git/widgets.git", ""},
+		{"../mirrors/host:widgets.git", ""},
+		{"file:///srv/git/widgets.git", ""},
+		{"https://ci:pa%ss wd@github.com/acme/widgets.git", "github.com"},
+		{"[github.com:2222]:acme/widgets.git", "github.com"},
+		{"[git@github.com:2222]:acme/widgets.git", "github.com"},
+		{"https://github.com./acme/widgets.git", "github.com"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := hostFromRemote(tt.remote); got != tt.want {
+			t.Errorf("hostFromRemote(%q) = %q, want %q", tt.remote, got, tt.want)
+		}
+	}
+}
+
 func TestModuleFromGoMod(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {
