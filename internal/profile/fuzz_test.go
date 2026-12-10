@@ -92,7 +92,7 @@ func FuzzParsers(f *testing.F) {
 func checkError(t *testing.T, what string, err error) {
 	t.Helper()
 	if n := len(err.Error()); n > maxErrorLen {
-		t.Fatalf("%s: an error of %d bytes, where the longest is %d: %.200v", what, n, maxErrorLen, err)
+		t.Errorf("%s: an error of %d bytes, where the longest is %d: %.200v", what, n, maxErrorLen, err)
 	}
 }
 

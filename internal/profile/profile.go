@@ -161,7 +161,7 @@ func checkPath(p string) error {
 	case len(p) > MaxPathLen:
 		// Its start is enough to find the file by, and the path may be
 		// megabytes long.
-		return fmt.Errorf("file path too long: want at most %d bytes, got %d (it starts %.*q)", MaxPathLen, len(p), excerptLen, p)
+		return fmt.Errorf("file path too long: want at most %d bytes, got %d (it starts %s)", MaxPathLen, len(p), quote(p))
 	case p == "" || !text.Storable(p):
 		return fmt.Errorf("malformed file path %s", quote(p))
 	}

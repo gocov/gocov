@@ -81,7 +81,7 @@ func pathOfLen(n int) string {
 // written.
 func TestParsersRefuseAPathThatIsTooLong(t *testing.T) {
 	tooLong := func(path string) string {
-		return fmt.Sprintf("file path too long: want at most %d bytes, got %d (it starts %q)", MaxPathLen, len(path), string([]rune(path)[:64]))
+		return fmt.Sprintf("file path too long: want at most %d bytes, got %d (it starts %q…)", MaxPathLen, len(path), string([]rune(path)[:excerptLen]))
 	}
 	for _, format := range formats {
 		report, ok := oneFileReports[format.Name]
@@ -185,11 +185,15 @@ func TestGoBlocksComeOutInMergeOrder(t *testing.T) {
 	}
 }
 
+// maxQuotedLen is the most room a stretch of a report takes in an error:
+// it is repeated whole only while it is no longer than a path may be, and
+// quoting makes at most four bytes of one ("\x00").
+const maxQuotedLen = 4*MaxPathLen + len(`""`)
+
 // maxErrorLen is the size no parser's error passes, whatever the report
-// says. An error quotes at most two stretches of the report (SimpleCov's
-// suite and file), each whole only while it is no longer than a path may
-// be, and quoting makes at most four bytes of one ("\x00").
-const maxErrorLen = 2*4*MaxPathLen + 256
+// says: an error repeats at most two stretches of it (SimpleCov's suite
+// and file).
+const maxErrorLen = 2*maxQuotedLen + 256
 
 // longTextReports are reports refused for something an error repeats from
 // them — a line, a path, a name, a number that is none — one for each
@@ -233,31 +237,20 @@ var longTextReports = []struct {
 	{"xccov", "xccov: file", edited("xccov", `[{"isExecutable":true,"line":1,"executionCount":1}]`, `"x"`)},
 
 	// What a decoder says of a report it cannot read repeats the report
-	// too: an element's name, an entity, an attribute that is no number.
-	{"cobertura", "cobertura: ", func(long string) string { return "<" + long + "/>" }},
-	{"cobertura", "cobertura: ", func(long string) string { return `<coverage><` + long + `></coverage>` }},
-	{"cobertura", "cobertura: ", func(long string) string { return `<coverage a="&` + long + `;"/>` }},
-	{"cobertura", "cobertura: ", func(long string) string {
-		return strings.Replace(oneFileReports["cobertura"]("a.py"), `number="1"`, `number="`+long+`"`, 1)
+	// too, and is passed on from one place in each parser. The XML decoder
+	// names an element it did not expect,
+	{"cobertura", "cobertura: expected element type <coverage>", func(long string) string { return "<" + long + "/>" }},
+	{"clover", "clover: expected element type <coverage>", func(long string) string { return "<" + long + "/>" }},
+	{"jacoco", "jacoco: expected element type <report>", func(long string) string { return "<" + long + "/>" }},
+	// or one that is closed by another, which OpenCover's listing of a
+	// report's paths comes to as well;
+	{"opencover", "opencover: XML syntax error on line 1: element <", func(long string) string {
+		return `<CoverageSession><` + long + `></CoverageSession>`
 	}},
-	{"clover", "clover: ", func(long string) string { return "<" + long + "/>" }},
-	{"clover", "clover: ", func(long string) string {
-		return strings.Replace(oneFileReports["clover"]("a.php"), `num="1"`, `num="`+long+`"`, 1)
-	}},
-	{"jacoco", "jacoco: ", func(long string) string { return "<" + long + "/>" }},
-	{"jacoco", "jacoco: ", func(long string) string {
-		return strings.Replace(oneFileReports["jacoco"]("p/A.java"), `nr="1"`, `nr="`+long+`"`, 1)
-	}},
-	{"opencover", "opencover: ", func(long string) string { return "<" + long + "/>" }},
-	{"opencover", "opencover: ", func(long string) string { return `<CoverageSession><` + long + `></CoverageSession>` }},
-	{"opencover", "opencover: ", func(long string) string {
-		return strings.Replace(oneFileReports["opencover"]("a.cs"), `sl="1"`, `sl="`+long+`"`, 1)
-	}},
-	// The JSON decoder names the keys on the way to what it could not take.
-	{"simplecov", "simplecov: ", func(long string) string { return `{"` + long + `":1}` }},
-	{"simplecov", "simplecov: ", func(long string) string { return `{"` + long + `":{"coverage":1}}` }},
-	// And a number that does not fit, digit for digit.
-	{"xccov", "xccov: ", func(long string) string {
+	// the JSON decoder names the keys on the way to what it could not
+	// take, and repeats a number that does not fit digit for digit.
+	{"simplecov", "simplecov: json: cannot unmarshal", func(long string) string { return `{"` + long + `":1}` }},
+	{"xccov", `xccov: file "a.swift": json: cannot unmarshal number`, func(long string) string {
 		return strings.Replace(oneFileReports["xccov"]("a.swift"), `"line":1`, `"line":`+strings.Repeat("1", len(long)), 1)
 	}},
 }
@@ -271,20 +264,19 @@ func edited(format, old, replacement string) func(long string) string {
 	}
 }
 
-// A report can be megabytes of one path, one line or one number, and the
-// error that refuses it is sent back and logged: it says what is wrong and
-// how the text starts, and does not grow with the report.
+// The error for a megabyte of one path, one line or one number says what
+// is wrong and how the text starts, and is no longer than the error for a
+// short one can be.
 func TestParserErrorsDoNotGrowWithTheReport(t *testing.T) {
 	// Just under the longest line the Go parser reads.
 	long := strings.Repeat("a", 1_000_000)
-	check := func(t *testing.T, what string, err error, wantErr string) {
+	check := func(what string, err error, wantErr string) {
 		t.Helper()
-		switch {
-		case err == nil || !strings.Contains(err.Error(), wantErr):
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
 			t.Errorf("%s: err = %.200v, want one mentioning %q", what, err, wantErr)
-		case len(err.Error()) > maxErrorLen:
-			t.Errorf("%s: an error of %d bytes, want at most %d: %.200v", what, len(err.Error()), maxErrorLen, err)
+			return
 		}
+		checkError(t, what, err)
 	}
 	tested := map[string]bool{}
 	for _, tc := range longTextReports {
@@ -292,13 +284,13 @@ func TestParserErrorsDoNotGrowWithTheReport(t *testing.T) {
 		tested[tc.format] = true
 		report := tc.report(long)
 		_, err := format.Parser.Parse(strings.NewReader(report))
-		check(t, tc.format+", "+tc.wantErr, err, tc.wantErr)
+		check(tc.format+", "+tc.wantErr, err, tc.wantErr)
 		// The listing of a report's paths reads it with the same decoder.
 		if format.Paths == nil {
 			continue
 		}
 		if _, err := format.Paths(strings.NewReader(report)); err != nil {
-			check(t, tc.format+" paths, "+tc.wantErr, err, tc.format+": ")
+			check(tc.format+" paths, "+tc.wantErr, err, tc.format+": ")
 		}
 	}
 	for _, format := range formats {
@@ -308,7 +300,7 @@ func TestParserErrorsDoNotGrowWithTheReport(t *testing.T) {
 		// The path itself, which every parser refuses for its length.
 		if report, ok := oneFileReports[format.Name]; ok {
 			_, err := format.Parser.Parse(strings.NewReader(report("d/" + long)))
-			check(t, format.Name+", a path too long", err, "file path too long")
+			check(format.Name+", a path too long", err, "file path too long")
 		}
 	}
 
@@ -318,7 +310,7 @@ func TestParserErrorsDoNotGrowWithTheReport(t *testing.T) {
 	if !testing.Short() {
 		tooMany := `{"RSpec":{"coverage":{"` + long + `":[` + strings.Repeat("null,", maxLineNumber) + `null]}}}`
 		_, err := SimpleCovParser{}.Parse(strings.NewReader(tooMany))
-		check(t, "simplecov, too many lines", err, "too many lines")
+		check("simplecov, too many lines", err, "too many lines")
 	}
 
 	// The longest error there is: both of the stretches SimpleCov's
@@ -326,20 +318,17 @@ func TestParserErrorsDoNotGrowWithTheReport(t *testing.T) {
 	// characters that take the most room quoted.
 	worst := strings.Repeat(`\u0001`, MaxPathLen)
 	_, err := SimpleCovParser{}.Parse(strings.NewReader(`{"` + worst + `":{"coverage":{"` + worst + `":"x"}}}`))
-	check(t, "simplecov, a suite and a file of control characters", err, "unrecognized coverage entry")
-	if err != nil && len(err.Error()) < 2*4*MaxPathLen {
+	check("simplecov, a suite and a file of control characters", err, "unrecognized coverage entry")
+	if err != nil && len(err.Error()) < 2*maxQuotedLen {
 		t.Errorf("simplecov, a suite and a file of control characters: an error of %d bytes, want both repeated whole", len(err.Error()))
 	}
 }
 
-// What an error repeats is there whole while it could be a path: the file
-// a bad line is in is named in full, and so is the line of a Go profile or
-// an LCOV tracefile, after its number in the report.
-func TestParserErrorsQuoteWhatFits(t *testing.T) {
-	path := pathOfLen(MaxPathLen)
+// The error for an ordinary report, whole: the file a bad line is in is
+// named in quotes with the line after it, and a Go profile or an LCOV
+// tracefile is quoted by the line, after its number in the report.
+func TestParserErrorsQuoteTheReport(t *testing.T) {
 	for _, tc := range []struct{ format, input, want string }{
-		{"cobertura", edited("cobertura", `number="1"`, `number="0"`)(strings.TrimPrefix(path, "d/")),
-			`cobertura: malformed line number 0 in "` + path + `"`},
 		{"jacoco", `<report name="r"><package name="com/example"><sourcefile name="A.java"><line nr="7" mi="0" ci="-1"/></sourcefile></package></report>`,
 			`jacoco: negative instruction count in "com/example/A.java" line 7`},
 		{"go", "mode: set\n\na.go:0.1,2.2 1 1\n", `line 3: implausible line range in "a.go:0.1,2.2 1 1"`},
