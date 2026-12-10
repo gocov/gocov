@@ -392,7 +392,6 @@ func TestPushBuildStatus(t *testing.T) {
 	}
 
 	fg.StatusErr = errors.New("rate limited")
-	// The words are for the uploader; the push goes by the second result.
 	if got, posted := p.pushBuildStatus(ctx, fg, repo, &Merged{Upload: u}, ""); got != "error: rate limited" || posted {
 		t.Errorf("result = %q, posted = %v; want error: rate limited and false", got, posted)
 	}
@@ -443,17 +442,14 @@ func newConnectedPipeline(t *testing.T, fg forge.Forge) (*Pipeline, *storemem.St
 // A build status that did not reach the forge is not recorded as pushed,
 // whatever the other surfaces did. Recorded, it would supersede the push of
 // an older upload of the commit, and the forge would be left with no status
-// at all; unrecorded, that push still posts.
+// at all.
 func TestAFailedBuildStatusSupersedesNothing(t *testing.T) {
 	fg := fake.New()
 	p, st, repo := newConnectedPipeline(t, fg)
 	ctx := t.Context()
 	older := addPart(t, st, repo, "c1", "backend", 8, 10)
 	newer := addPart(t, st, repo, "c1", "frontend", 2, 10)
-	merged, err := p.Recompute(ctx, repo, newer)
-	if err != nil {
-		t.Fatal(err)
-	}
+	merged := recompute(t, p, repo, newer)
 
 	fg.StatusErr = errors.New("rate limited")
 	if res := p.Push(ctx, fg, repo, newer, merged); res.BuildStatus != "error: rate limited" || res.CodeInsights != "posted" {

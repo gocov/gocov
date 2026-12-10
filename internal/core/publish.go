@@ -52,20 +52,19 @@ const Queued = "queued: pushed with a concurrent upload of this commit"
 // pushBuildStatus posts a "coverage: X% (±Y)" build status to the repo's
 // forge; a failed coverage gate turns the state into FAILED so the forge
 // can block the merge. Best effort: push failures are reported in the
-// response but do not fail the upload. Its second result says whether the
-// status reached the forge, which is what the push records: the first is
-// words for the uploader, and nothing is decided by reading them.
+// response but do not fail the upload. The bool reports whether the status
+// reached the forge.
 func (p *Pipeline) pushBuildStatus(ctx context.Context, fg forge.Forge, repo *store.Repo, m *Merged, link string) (string, bool) {
-	u := m.Upload
+	u, deltaPct, gate := m.Upload, m.Delta, m.Verdict
 	desc := fmt.Sprintf("coverage: %.1f%%", u.TotalPct)
-	if m.Delta != nil {
-		desc += fmt.Sprintf(" (%+.1f%%)", *m.Delta)
+	if deltaPct != nil {
+		desc += fmt.Sprintf(" (%+.1f%%)", *deltaPct)
 	}
 	state := forge.StateSuccessful
-	if m.Verdict.Failed() {
+	if gate.Failed() {
 		state = forge.StateFailed
 		// Forge description fields are short; one reason has to do.
-		desc += " — " + m.Verdict.Failures[0]
+		desc += " — " + gate.Failures[0]
 	}
 	status := forge.BuildStatus{
 		Key:         "gocov/coverage",
@@ -386,16 +385,18 @@ func mdPath(p string) string {
 }
 
 // PushResult is what each forge surface did with this upload, in the
-// words the uploader sees: "posted", "skipped", "skipped: superseded" or
-// an "error: ..." explaining why not. None of them is a failure of the
-// upload itself.
+// words the uploader sees: "posted", "updated" (a PR comment edited in
+// place), "skipped" or "skipped: ..." with the reason, Queued, or an
+// "error: ..." explaining why not; "" for a surface the upload does not
+// have. None of them is a failure of the upload itself, and nothing is
+// decided by reading them back.
 type PushResult struct {
 	BuildStatus  string
 	CodeInsights string
 	PRComment    string
 
-	// statusPosted is whether the build status reached the forge. The push
-	// records the commit as pushed by it, never by the words above.
+	// statusPosted is pushBuildStatus's bool: pushRound records the commit
+	// as pushed by it.
 	statusPosted bool
 	// timings is for the accept log only; it never reaches the uploader.
 	timings pushTimings
@@ -426,12 +427,12 @@ type pushTimings struct {
 // newest merged state (followUp), so the last word on the forge is always
 // the newest one. A failed build status records nothing, and a later part
 // retries.
-func (p *Pipeline) Push(ctx context.Context, fg forge.Forge, repo *store.Repo, upload *store.Upload, rc *Merged) PushResult {
+func (p *Pipeline) Push(ctx context.Context, fg forge.Forge, repo *store.Repo, upload *store.Upload, m *Merged) PushResult {
 	if fg == nil {
 		p.Log.Debug("forge push skipped: no forge connection", "repo", repo.Slug)
 		return everySurface("skipped", upload.PRID != "")
 	}
-	res, again := p.pushRound(ctx, fg, repo, upload, rc)
+	res, again := p.pushRound(ctx, fg, repo, upload, m)
 	if again {
 		p.bg.Go(func(ctx context.Context) { p.followUp(ctx, repo, upload.CommitSHA) })
 	}
@@ -472,10 +473,10 @@ func (p *Pipeline) followUp(ctx context.Context, repo *store.Repo, commitSHA str
 }
 
 // pushRound claims the commit's push lease at upload's version, pushes
-// rc's surfaces if it got it and releases it, reporting whether uploads
+// m's surfaces if it got it and releases it, reporting whether uploads
 // queued behind it meanwhile.
-func (p *Pipeline) pushRound(ctx context.Context, fg forge.Forge, repo *store.Repo, upload *store.Upload, rc *Merged) (PushResult, bool) {
-	merged := rc.Upload
+func (p *Pipeline) pushRound(ctx context.Context, fg forge.Forge, repo *store.Repo, upload *store.Upload, m *Merged) (PushResult, bool) {
+	pr := m.Upload.PRID != ""
 	start := time.Now()
 	claim, lease, err := p.Store.ClaimPush(ctx, repo.ID, upload.CommitSHA, upload.ID, pushLease)
 	claimed := time.Since(start)
@@ -484,14 +485,14 @@ func (p *Pipeline) pushRound(ctx context.Context, fg forge.Forge, repo *store.Re
 	switch {
 	case err != nil:
 		p.Log.Warn("forge push claim", "repo", repo.Slug, "commit", upload.CommitSHA, "err", err)
-		res = everySurface("error: "+err.Error(), merged.PRID != "")
+		res = everySurface("error: "+err.Error(), pr)
 	case claim == store.PushSuperseded:
-		res = everySurface("skipped: superseded", merged.PRID != "")
+		res = everySurface("skipped: superseded", pr)
 	case claim == store.PushQueued:
-		res = everySurface(Queued, merged.PRID != "")
+		res = everySurface(Queued, pr)
 	default:
 		pushCtx, cancel := context.WithTimeout(ctx, statusPushTimeout)
-		res = p.pushSurfaces(pushCtx, fg, repo, rc)
+		res = p.pushSurfaces(pushCtx, fg, repo, m)
 		cancel()
 		// The build status gates merges; only it holds back the version.
 		// Insights and the PR comment are best effort.

@@ -127,7 +127,7 @@ func (p *Pipeline) Accept(ctx context.Context, sub Submission) (res *Result, err
 	if sub.PRID != "" {
 		diffDone.Go(func() {
 			defer t.begin(&t.diff)()
-			diffResult, diffStatus = p.diffCoverage(ctx, fg, sub.Repo, sub.PRID, sub.Profile, sub.Format, sub.PathPrefix, rules)
+			diffResult, diffStatus = p.diffCoverage(ctx, fg, &sub, rules)
 		})
 	}
 
@@ -191,7 +191,8 @@ func (p *Pipeline) Accept(ctx context.Context, sub Submission) (res *Result, err
 // diffCoverage fetches the PR diff from the forge and intersects it
 // with the parsed profile. Best effort: any failure is reported in the
 // returned status, never as an upload error.
-func (p *Pipeline) diffCoverage(ctx context.Context, fg forge.Forge, repo *store.Repo, prID string, prof *profile.Profile, format, pathPrefix string, ignored *ignore.Rules) (*diffcov.Result, string) {
+func (p *Pipeline) diffCoverage(ctx context.Context, fg forge.Forge, sub *Submission, ignored *ignore.Rules) (*diffcov.Result, string) {
+	repo, prID, prof := sub.Repo, sub.PRID, sub.Profile
 	if fg == nil {
 		return nil, "skipped: no forge connection"
 	}
@@ -213,7 +214,7 @@ func (p *Pipeline) diffCoverage(ctx context.Context, fg forge.Forge, repo *store
 	for _, f := range prof.Files {
 		files = append(files, diffcov.FileBlocks{Path: f.Path, Blocks: f.Blocks})
 	}
-	result := diffcov.Compute(files, added, pathPrefix)
+	result := diffcov.Compute(files, added, sub.PathPrefix)
 
 	// Keep only source files in the "changed but no coverage data" list;
 	// docs, configs etc. are expected to be absent from the profile. So
@@ -222,7 +223,7 @@ func (p *Pipeline) diffCoverage(ctx context.Context, fg forge.Forge, repo *store
 	// would count them against the PR after all. So are files of a
 	// language this report does not measure, which another part covers.
 	if len(result.UnmatchedFiles) > 0 {
-		f, _ := profile.Lookup(format)
+		f, _ := profile.Lookup(sub.Format)
 		expected := f.ExpectsCoverage(prof)
 		result.UnmatchedFiles = slices.DeleteFunc(result.UnmatchedFiles, func(p string) bool {
 			return ignored.Match(p, "") || !expected(p) // diff paths are repo-relative already

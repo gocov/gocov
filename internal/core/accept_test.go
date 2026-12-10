@@ -255,7 +255,8 @@ func TestDiffCoverageFlagsOnlyExpectedFiles(t *testing.T) {
 	}
 	frontend := prof("web/src/app.ts", 1, 2)
 
-	result, status := (&Pipeline{}).diffCoverage(t.Context(), fg, &store.Repo{Slug: "acme/app"}, "7", frontend, "lcov", "", rules)
+	result, status := (&Pipeline{}).diffCoverage(t.Context(), fg,
+		&Submission{Repo: &store.Repo{Slug: "acme/app"}, PRID: "7", Profile: frontend, Format: "lcov"}, rules)
 	if status != "computed" {
 		t.Fatalf("status = %q", status)
 	}
