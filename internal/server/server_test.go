@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +18,7 @@ import (
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
 	"github.com/gocov/gocov/internal/store"
 	storemem "github.com/gocov/gocov/internal/store/memory"
+	"github.com/gocov/gocov/internal/text"
 )
 
 const testProfile = `mode: set
@@ -149,6 +152,40 @@ func getAccept(f *fixture, path, accept string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	f.srv.ServeHTTP(rec, req)
 	return rec
+}
+
+// An answer repeats a string it is given whole while the string is no
+// longer than a name can be, and only its start past that, whatever the
+// string is and however it is formatted. Nothing else about the message
+// changes, and the caller's arguments are left as they were.
+func TestHTTPErrorHoldsItsStrings(t *testing.T) {
+	long := strings.Repeat("a", 1<<20)
+	start := strings.Repeat("a", 64) + "…"
+	for _, tc := range []struct {
+		format string
+		args   []any
+		want   string
+	}{
+		{"missing field: commit", nil, "missing field: commit"},
+		{"repo %q not found on %s", []any{"acme/widgets", "github"}, `repo "acme/widgets" not found on github`},
+		{"invalid commit %q: want up to %d characters", []any{long, 64}, `invalid commit "` + start + `": want up to 64 characters`},
+		{"token is for repo %q, not %q", []any{long, long}, `token is for repo "` + start + `", not "` + start + `"`},
+		{"%s", []any{long}, start},
+		{"%v", []any{strings.Repeat("é", text.MaxWhole/2)}, strings.Repeat("é", text.MaxWhole/2)},
+		{"%v", []any{strings.Repeat("é", text.MaxWhole/2) + "x"}, strings.Repeat("é", 64) + "…"},
+		// An error is as long as its maker left it.
+		{"%s: %v", []any{long, errors.New("no such thing")}, start + ": no such thing"},
+	} {
+		given := slices.Clone(tc.args)
+		rec := httptest.NewRecorder()
+		httpError(rec, http.StatusBadRequest, tc.format, tc.args...)
+		if got := decodeJSON[map[string]string](t, rec)["error"]; rec.Code != http.StatusBadRequest || got != tc.want {
+			t.Errorf("httpError(%q): %d %.200q, want 400 %.200q", tc.format, rec.Code, got, tc.want)
+		}
+		if !slices.Equal(tc.args, given) {
+			t.Errorf("httpError(%q) changed the arguments it was called with", tc.format)
+		}
+	}
 }
 
 func TestHealthz(t *testing.T) {

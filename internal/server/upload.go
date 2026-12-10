@@ -171,8 +171,8 @@ var knownCIProviders = map[string]bool{"github": true, "gitlab": true, "bitbucke
 // the CI environment; the server measures the profile size and its own
 // processing time. Every field is optional and bounded — the values are
 // attacker-influencable by any token holder and end up rendered on the
-// upload page. filenames are the coverage files the upload carried, as the
-// client named them, and rawLen their size together.
+// upload page. filenames are the names of the coverage files the upload
+// carried (fileName), and rawLen their size together.
 func buildUploadMeta(r *http.Request, filenames []string, rawLen int, elapsed time.Duration) store.UploadMeta {
 	m := store.UploadMeta{
 		Uploader:      clip(r.FormValue("uploader"), 60),
@@ -227,12 +227,23 @@ func firstLine(s string) string {
 	return s
 }
 
-// baseName strips any directory part a client put on the profile filename.
-func baseName(p string) string {
-	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
-		return p[i+1:]
+// maxFileNameLen is how much of a posted file's name is kept, in
+// characters: as long as a file system lets a name be, so the name of a
+// file a build wrote is whole. The header that carries it may be megabytes.
+const maxFileNameLen = 255
+
+// fileName is a posted file's name as the server uses it, which is only to
+// show it: in an answer, in the log, in the upload's provenance and in the
+// archive of an upload's files. It is the name's last element, without
+// any directory the client put on it, made text of and cut to
+// maxFileNameLen (clip). Every file is named through it where the request
+// is read, so nothing after has the name the client sent.
+func fileName(h *multipart.FileHeader) string {
+	name := h.Filename
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
 	}
-	return p
+	return clip(name, maxFileNameLen)
 }
 
 // profileNames is the upload's coverage file as the provenance names it:
@@ -243,12 +254,12 @@ func profileNames(filenames []string) string {
 	case 0:
 		return ""
 	case 1:
-		return baseName(filenames[0])
+		return filenames[0]
 	}
 	var names []string
-	for _, f := range filenames {
-		if n := baseName(f); !slices.Contains(names, n) {
-			names = append(names, n)
+	for _, name := range filenames {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
 	return fmt.Sprintf("%d files: %s", len(filenames), strings.Join(names, ", "))
@@ -390,7 +401,8 @@ func (s *Server) authFormCredential(w http.ResponseWriter, r *http.Request) (*to
 func (s *Server) parseUploadBody(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(formMemory); err != nil {
-		httpError(w, http.StatusBadRequest, "invalid multipart form: %v", err)
+		// The parser quotes a line it could not read, megabytes of it.
+		httpError(w, http.StatusBadRequest, "%v", text.DecodeError("invalid multipart form", err))
 		return false
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.MultipartForm.Value)) {
@@ -556,9 +568,9 @@ type uploadRequest struct {
 	pathPrefix string
 	ignore     []string // the request's own ignore patterns, validated
 
-	// filenames are the coverage files as the client named them, for
-	// provenance, and profileBytes their size together. raw is what is
-	// kept of them: the one file as posted, or an archive of several.
+	// filenames are the coverage files' names (fileName), for provenance,
+	// and profileBytes their size together. raw is what is kept of them:
+	// the one file as posted, or an archive of several.
 	filenames    []string
 	profileBytes int
 	raw          []byte
@@ -632,10 +644,10 @@ func (s *Server) readUploadRequest(w http.ResponseWriter, r *http.Request, auth 
 			continue
 		}
 		if req.format != "" {
-			httpError(w, http.StatusBadRequest, "the files of one upload must share a format, and %s is %s where %s is %s: upload each format as its own part", baseName(f.name), name, told, req.format)
+			httpError(w, http.StatusBadRequest, "the files of one upload must share a format, and %s is %s where %s is %s: upload each format as its own part", f.name, name, told, req.format)
 			return nil, false
 		}
-		req.format, told = name, baseName(f.name)
+		req.format, told = name, f.name
 	}
 	req.format = cmp.Or(req.format, "go")
 	format, ok := profile.Lookup(req.format)
@@ -648,7 +660,7 @@ func (s *Server) readUploadRequest(w http.ResponseWriter, r *http.Request, auth 
 		prof, err := format.Parser.Parse(bytes.NewReader(f.raw))
 		if err != nil {
 			if len(files) > 1 {
-				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile %s: %v", req.format, baseName(f.name), err)
+				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile %s: %v", req.format, f.name, err)
 			} else {
 				httpError(w, http.StatusUnprocessableEntity, "parsing %s profile: %v", req.format, err)
 			}
@@ -672,7 +684,8 @@ func (s *Server) readUploadRequest(w http.ResponseWriter, r *http.Request, auth 
 	return req, true
 }
 
-// postedProfile is one coverage file of an upload request, as posted.
+// postedProfile is one coverage file of an upload request, as posted,
+// under its name as the server uses it (fileName).
 type postedProfile struct {
 	name string
 	raw  []byte
@@ -710,7 +723,7 @@ func readProfiles(w http.ResponseWriter, r *http.Request) ([]postedProfile, bool
 			httpError(w, http.StatusBadRequest, "reading profile: %v", err)
 			return nil, false
 		}
-		files = append(files, postedProfile{name: h.Filename, raw: raw})
+		files = append(files, postedProfile{name: fileName(h), raw: raw})
 	}
 	return files, true
 }
@@ -740,9 +753,9 @@ func archiveProfiles(files []postedProfile) ([]byte, error) {
 	zw := zip.NewWriter(&buf)
 	used := map[string]bool{}
 	for _, f := range files {
-		// The name is the client's: only its last element, and never one
-		// that means a directory.
-		base := baseName(f.name)
+		// The name is the client's, if only its last element (fileName):
+		// never one that means a directory.
+		base := f.name
 		if base == "" || base == "." || base == ".." {
 			base = "profile"
 		}

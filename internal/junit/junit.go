@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/gocov/gocov/internal/text"
 )
 
 // Outcome is how a test case ended.
@@ -79,6 +81,10 @@ const (
 // failure output, written raw or as character references. Those are read
 // as spaces, invalid UTF-8 as U+FFFD, and HTML entities such as &nbsp; are
 // understood, so a report is refused only when it is not well-formed XML.
+//
+// A report is whatever its sender chose, megabytes of it, and the error
+// that refuses one is sent back and logged: it repeats the report only as
+// text.DecodeError and text.Quote do, and so does not grow with it.
 func Parse(data []byte, maxCases int) ([]Case, error) {
 	d := xml.NewDecoder(bytes.NewReader(sanitize(data)))
 	d.Entity = xml.HTMLEntity
@@ -92,7 +98,7 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 		// collect: cur's message comes from the text of the <failure> or
 		// <error> being read, one level under cur.
 		collect bool
-		text    []byte
+		message []byte
 		depth   int
 		sawRoot bool
 	)
@@ -102,7 +108,9 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("invalid JUnit XML: %w", err)
+			// The decoder names what it could not read — an element, an
+			// entity, the declared encoding — as long as the report has it.
+			return nil, text.DecodeError("invalid JUnit XML", err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -137,7 +145,7 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 					cur.Outcome = Failed
 					cur.Message = attr(t, "message")
 					collect = cur.Message == ""
-					text = text[:0]
+					message = message[:0]
 				}
 			case cur != nil && depth == curDepth+1 && name == "skipped":
 				if cur.Outcome == Passed {
@@ -149,7 +157,7 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 			case collect && depth == curDepth+1:
 				// The limit can fall inside a character; what is left of
 				// one would not be text any more, so it goes.
-				cur.Message = strings.TrimSpace(strings.ToValidUTF8(string(text), ""))
+				cur.Message = strings.TrimSpace(strings.ToValidUTF8(string(message), ""))
 				collect = false
 			case cur != nil && depth == curDepth:
 				cases = append(cases, *cur)
@@ -159,8 +167,8 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 			}
 			depth--
 		case xml.CharData:
-			if collect && len(text) < maxMessageBytes {
-				text = append(text, t[:min(len(t), maxMessageBytes-len(text))]...)
+			if collect && len(message) < maxMessageBytes {
+				message = append(message, t[:min(len(t), maxMessageBytes-len(message))]...)
 			}
 		}
 	}
@@ -314,5 +322,5 @@ func charsetReader(label string, in io.Reader) (io.Reader, error) {
 	case "us-ascii", "ascii", "utf8":
 		return in, nil
 	}
-	return nil, fmt.Errorf("unsupported encoding %q: write the report as UTF-8", label)
+	return nil, fmt.Errorf("unsupported encoding %s: write the report as UTF-8", text.Quote(label))
 }

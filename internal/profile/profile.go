@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"strconv"
 	"strings"
 
 	"github.com/gocov/gocov/internal/text"
@@ -168,37 +167,20 @@ func checkPath(p string) error {
 	return nil
 }
 
-// excerptLen is how many characters an error repeats of text that is
-// longer than any path: enough to find it in the report by.
-const excerptLen = 64
+// quote is how an error repeats text of the report it refuses — a path, a
+// line, a number that is none: text.Quote, by the name the parsers call it.
+// Text is quoted, and whole while it is no longer than a path may be; of
+// longer text there is only the start.
+func quote(s string) string { return text.Quote(s) }
 
-// quote is how an error repeats text of the report it refuses: a path, a
-// line, a number that is none. The text is quoted as %q quotes it, so the
-// error holds no NUL byte and nothing that is not UTF-8 for it, and is
-// whole while it is no longer than a path may be (MaxPathLen): a path a
-// report can have is named in full. Of longer text there is only the
-// start, and an ellipsis after the closing quote.
-func quote(s string) string {
-	if len(s) <= MaxPathLen {
-		return strconv.Quote(s)
-	}
-	return fmt.Sprintf("%.*q…", excerptLen, s)
-}
+// A path a report can have is named in full: this stops compiling should
+// the length text.Quote repeats whole fall under the longest path.
+const _ = uint(text.MaxWhole - MaxPathLen)
 
 // decodeError is a parser's error for a report its XML or JSON decoder
-// could not read: the decoder's own, after what was being read. A decoder
-// repeats the report too — the name of an element it did not expect, an
-// attribute that is no number, the keys on the way to a value — so its
-// message is held to the lengths quote keeps. Only to those: it is the
-// decoder's wording and is not quoted, so what it repeats is there as the
-// report had it. A message cut short stands in for the error it came from,
-// which is then no longer wrapped.
-func decodeError(what string, err error) error {
-	if msg := err.Error(); len(msg) > MaxPathLen {
-		return fmt.Errorf("%s: %.*s…", what, excerptLen, msg)
-	}
-	return fmt.Errorf("%s: %w", what, err)
-}
+// could not read: the decoder's own, after what was being read, and held
+// to the lengths quote keeps (text.DecodeError).
+func decodeError(what string, err error) error { return text.DecodeError(what, err) }
 
 // addHits sums two hit counts without wrapping. A report merged from many
 // runs can carry counts near the top of the range, and a sum that wrapped

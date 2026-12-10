@@ -128,7 +128,7 @@ func readTestReports(w http.ResponseWriter, r *http.Request) ([]core.TestReport,
 			httpError(w, http.StatusBadRequest, "reading test report: %v", err)
 			return nil, false
 		}
-		reports = append(reports, core.TestReport{Name: baseName(h.Filename), Data: data})
+		reports = append(reports, core.TestReport{Name: fileName(h), Data: data})
 	}
 	return reports, true
 }

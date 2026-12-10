@@ -1,6 +1,8 @@
 package text
 
 import (
+	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -152,4 +154,64 @@ func FuzzClean(f *testing.F) {
 			t.Fatalf("Clean(%q) = %q lost or moved text", s, got)
 		}
 	})
+}
+
+// An error repeats a request's text in quotes, with what does not print
+// escaped: whole while it is no longer than MaxWhole, and otherwise its
+// first characters, however many bytes those are.
+func TestQuote(t *testing.T) {
+	longest := strings.Repeat("é", MaxWhole/2)
+	for _, tc := range []struct{ name, in, want string }{
+		{"a path", "src/app.py", `"src/app.py"`},
+		{"nothing", "", `""`},
+		{"a NUL byte and bytes that are not UTF-8", "a\x00b\xff\xfe", `"a\x00b\xff\xfe"`},
+		{"a quote and a newline", "a\"b\n", `"a\"b\n"`},
+		{"as long as is repeated whole", longest, `"` + longest + `"`},
+		{"a byte longer", longest + "x", `"` + strings.Repeat("é", excerptLen) + `"…`},
+		{"longer, and not UTF-8", strings.Repeat("\xff", MaxWhole+1), `"` + strings.Repeat(`\xff`, excerptLen) + `"…`},
+		{"a megabyte", strings.Repeat("a", 1<<20), `"` + strings.Repeat("a", excerptLen) + `"…`},
+	} {
+		if got := Quote(tc.in); got != tc.want {
+			t.Errorf("%s: Quote = %.200s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Text that is repeated as it is has the same lengths, and no quotes:
+// what is cut is never longer than what is kept whole.
+func TestExcerpt(t *testing.T) {
+	longest := strings.Repeat("é", MaxWhole/2)
+	for _, tc := range []struct{ name, in, want string }{
+		{"a name", "acme/widgets", "acme/widgets"},
+		{"nothing", "", ""},
+		{"what does not print, as it is", "a\x00b\xff\n", "a\x00b\xff\n"},
+		{"as long as is repeated whole", longest, longest},
+		{"a byte longer", longest + "x", strings.Repeat("é", excerptLen) + "…"},
+		{"longer, and four bytes a character", strings.Repeat("𝄞", MaxWhole), strings.Repeat("𝄞", excerptLen) + "…"},
+		{"longer, and not UTF-8", strings.Repeat("\xff", MaxWhole+1), strings.Repeat("\xff", excerptLen) + "…"},
+		{"a megabyte", strings.Repeat("a", 1<<20), strings.Repeat("a", excerptLen) + "…"},
+	} {
+		got := Excerpt(tc.in)
+		if got != tc.want {
+			t.Errorf("%s: Excerpt = %.200q, want %q", tc.name, got, tc.want)
+		}
+		if len(got) > MaxWhole {
+			t.Errorf("%s: Excerpt is %d bytes, longer than the %d repeated whole", tc.name, len(got), MaxWhole)
+		}
+	}
+}
+
+// A decoder's error is passed on under the name of what was being read,
+// and can still be told for what it is. One that repeats more of its input
+// than is repeated whole is cut to its start, and is then only text.
+func TestDecodeError(t *testing.T) {
+	short := &strconv.NumError{Func: "ParseInt", Num: "x", Err: strconv.ErrSyntax}
+	if err := DecodeError("clover", short); err.Error() != `clover: strconv.ParseInt: parsing "x": invalid syntax` || !errors.Is(err, strconv.ErrSyntax) {
+		t.Errorf("a short error: %v, want it whole and wrapped", err)
+	}
+	long := &strconv.NumError{Func: "ParseInt", Num: strings.Repeat("é", MaxWhole), Err: strconv.ErrSyntax}
+	want := `clover: strconv.ParseInt: parsing "` + strings.Repeat("é", excerptLen-len(`strconv.ParseInt: parsing "`)) + "…"
+	if err := DecodeError("clover", long); err.Error() != want || errors.Is(err, strconv.ErrSyntax) {
+		t.Errorf("a long error: %.200v, want %s, and not wrapped", err, want)
+	}
 }

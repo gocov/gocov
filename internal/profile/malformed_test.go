@@ -81,7 +81,8 @@ func pathOfLen(n int) string {
 // written.
 func TestParsersRefuseAPathThatIsTooLong(t *testing.T) {
 	tooLong := func(path string) string {
-		return fmt.Sprintf("file path too long: want at most %d bytes, got %d (it starts %q…)", MaxPathLen, len(path), string([]rune(path)[:excerptLen]))
+		// 64 characters of it: what text.Quote repeats of text past a path's length.
+		return fmt.Sprintf("file path too long: want at most %d bytes, got %d (it starts %q…)", MaxPathLen, len(path), string([]rune(path)[:64]))
 	}
 	for _, format := range formats {
 		report, ok := oneFileReports[format.Name]
@@ -342,37 +343,19 @@ func TestParserErrorsQuoteTheReport(t *testing.T) {
 	}
 }
 
-// An error repeats a report's text in quotes, with what does not print
-// escaped: whole while it is no longer than a path may be, and otherwise
-// its first characters, however many bytes those are.
-func TestQuote(t *testing.T) {
-	longest := strings.Repeat("é", MaxPathLen/2)
-	for _, tc := range []struct{ name, in, want string }{
-		{"a path", "src/app.py", `"src/app.py"`},
-		{"nothing", "", `""`},
-		{"a NUL byte and bytes that are not UTF-8", "a\x00b\xff\xfe", `"a\x00b\xff\xfe"`},
-		{"a quote and a newline", "a\"b\n", `"a\"b\n"`},
-		{"as long as a path may be", longest, `"` + longest + `"`},
-		{"a byte longer", longest + "x", `"` + strings.Repeat("é", excerptLen) + `"…`},
-		{"longer, and not UTF-8", strings.Repeat("\xff", MaxPathLen+1), `"` + strings.Repeat(`\xff`, excerptLen) + `"…`},
-	} {
-		if got := quote(tc.in); got != tc.want {
-			t.Errorf("%s: quote = %s, want %s", tc.name, got, tc.want)
-		}
+// The parsers repeat a report through text.Quote and text.DecodeError, by
+// names of their own: a path as long as one may be is still quoted whole,
+// and a decoder's error is still told for what it is.
+func TestQuoteAndDecodeErrorAreTheSharedRule(t *testing.T) {
+	longest := pathOfLen(MaxPathLen)
+	if got := quote(longest); got != `"`+longest+`"` {
+		t.Errorf("quote cut a path of MaxPathLen bytes: %.80s", got)
 	}
-}
-
-// A decoder's error is passed on under the name of what was being read,
-// and can still be told for what it is. One that repeats more of the
-// report than a path's length is cut to its start, and is then only text.
-func TestDecodeError(t *testing.T) {
+	if got := quote(longest + "x"); len(got) >= MaxPathLen {
+		t.Errorf("quote kept %d bytes of text longer than a path", len(got))
+	}
 	short := &strconv.NumError{Func: "ParseInt", Num: "x", Err: strconv.ErrSyntax}
 	if err := decodeError("clover", short); err.Error() != `clover: strconv.ParseInt: parsing "x": invalid syntax` || !errors.Is(err, strconv.ErrSyntax) {
 		t.Errorf("a short error: %v, want it whole and wrapped", err)
-	}
-	long := &strconv.NumError{Func: "ParseInt", Num: strings.Repeat("é", MaxPathLen), Err: strconv.ErrSyntax}
-	want := `clover: strconv.ParseInt: parsing "` + strings.Repeat("é", excerptLen-len(`strconv.ParseInt: parsing "`)) + "…"
-	if err := decodeError("clover", long); err.Error() != want || errors.Is(err, strconv.ErrSyntax) {
-		t.Errorf("a long error: %.200v, want %s, and not wrapped", err, want)
 	}
 }
