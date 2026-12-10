@@ -78,6 +78,9 @@ export function WorkspaceSwitcher({
             <span className="WorkspaceSwitcher__search">
               <TextInput
                 type="search"
+                // The list has just been opened by the person who is about to
+                // type in it; focus follows what they did.
+                // oxlint-disable-next-line jsx-a11y/no-autofocus
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}

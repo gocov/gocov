@@ -18,6 +18,9 @@ function useElapsed(since: number | null): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (since === null) return;
+    // `now` was last read before there was anything to count from: without
+    // this the first second would show the time since the page opened.
+    // oxlint-disable-next-line react/set-state-in-effect
     setNow(Date.now());
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(tick);
@@ -29,7 +32,9 @@ function useElapsed(since: number | null): number {
 function useFiredOnce(when: boolean, event: string, props: Record<string, string>) {
   const fired = useRef(false);
   const latest = useRef(props);
-  latest.current = props;
+  useEffect(() => {
+    latest.current = props;
+  });
   useEffect(() => {
     if (!when || fired.current) return;
     fired.current = true;

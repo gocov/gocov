@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { Notice } from "@/components/atoms";
 import { Breadcrumbs, Card, PageHeader, QueryBoundary } from "@/components/molecules";
@@ -16,13 +16,13 @@ function Setup({ info }: { info: SetupInfo }) {
   const ws = `${forge}/${prefix}`;
   // What the workspace held when this page opened: anything beyond it
   // arrived while it was open, which is the only news this page has.
-  const before = useRef(info.status.repo_count);
+  const [before] = useState(info.status.repo_count);
 
   const status = useQuery({
     ...setupStatusQuery(forge, prefix),
-    refetchInterval: (query) => ((query.state.data?.repo_count ?? 0) > before.current ? false : 3000),
+    refetchInterval: (query) => ((query.state.data?.repo_count ?? 0) > before ? false : 3000),
   });
-  const received = (status.data?.repo_count ?? info.status.repo_count) > before.current;
+  const received = (status.data?.repo_count ?? info.status.repo_count) > before;
 
   return (
     <div className="stack stack-3">

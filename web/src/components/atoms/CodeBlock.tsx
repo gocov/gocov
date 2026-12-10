@@ -7,6 +7,9 @@ import "./CodeBlock.css";
  */
 export function CodeBlock({ children, label }: { children: ReactNode; label?: string }) {
   return (
+    // Focusable on purpose: a block that scrolls sideways has to be reachable
+    // by keyboard to be scrolled.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <pre className="CodeBlock" tabIndex={0} role="group" aria-label={label ?? "Code"}>
       <code>{children}</code>
     </pre>

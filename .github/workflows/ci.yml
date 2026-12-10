@@ -147,6 +147,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Lint
+        run: npm run lint
       - name: Test (with coverage)
         run: npm run coverage
       # Merged with the Go job's part into one report per commit. The LCOV

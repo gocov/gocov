@@ -3,6 +3,9 @@
 // figure is a percentage 0–100 (never a fraction); "no value" is null, not 0.
 // Formatting (arrows, "3 hours ago", colours) happens client-side.
 //
+// src/test/api-contract.ts holds one real response of every endpoint against
+// these types, so a field the server and this file disagree on fails the build.
+//
 // Upload tokens never appear in a GET: settings responses carry a masked
 // form only, and the value comes from an explicit reveal-token POST.
 

@@ -43,7 +43,7 @@ go build ./... && go vet ./... && gofmt -l . && go test ./...
 integration tests run too; say whether they ran or skipped.
 
 Then, only when the diff touches them:
-- `web/`: `npm --prefix web run build && npm --prefix web test`, as CI runs them. If
+- `web/`: `npm --prefix web run lint && npm --prefix web run build && npm --prefix web test`, as CI runs them. If
   `web/node_modules` is missing, run `npm --prefix web ci` first.
 - `docs/`, `zensical.toml`, `overrides/`: run `/docs-check`.
 - `docs/gitlab-ci.md`, `docs/circleci.md`, `docs/ci-other.md`, `docs/self-hosting.md`,

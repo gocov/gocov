@@ -30,9 +30,20 @@ session cookie.
 ```sh
 cd web
 npm ci
+npm run lint       # oxlint: React hooks, accessibility, test and TypeScript rules
 npm test           # unit tests
 npm run coverage   # the same, plus coverage/lcov.info (what CI uploads to gocov)
 npm run build      # typecheck, then bundle into internal/webui/dist
+```
+
+The app's types for that API (`web/src/lib/api/types.ts`) and the server's response structs are written by hand on
+both sides. `web/src/test/api-contract.ts` holds them together: a Go test writes one real response of every endpoint
+into it, each marked as satisfying its type, so the type checker refuses a field the two sides disagree on. When you
+change a response, the Go test fails until you regenerate the file, and the web build fails until the types follow:
+
+```sh
+go test ./internal/server -run TestUIAPIMatchesTheWebTypes -update-api-contract
+npm --prefix web run build
 ```
 
 The bundle is embedded into `gocov-server` (`internal/webui`), so a shipping binary needs the web build to run first —

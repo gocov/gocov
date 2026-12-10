@@ -27,6 +27,7 @@ export function useOneShotParams<T>({ when, also = [] }: Options, read: (params:
     setParams(next, { replace: true });
     // `when` and `also` are literals at every call site, so they are not
     // dependencies: the query string is what this follows.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [params, setParams]);
 
   return value;

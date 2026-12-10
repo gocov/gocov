@@ -5,6 +5,7 @@ The single-page app: Vite · React · TypeScript · React Router · TanStack Que
 ```sh
 npm ci
 npm run dev        # http://localhost:5173/ — proxies /api, /oauth, /static … to :8099
+npm run lint       # oxlint (.oxlintrc.json)
 npm test           # vitest
 npm run build      # typecheck + bundle into ../internal/webui/dist
 ```
