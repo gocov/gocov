@@ -74,11 +74,9 @@ func pathOfLen(n int) string {
 	return "d/" + strings.Repeat("a", n-len("d/.x")) + ".x"
 }
 
-// The store keeps a report's files under a key each one's path is part of,
-// and Postgres bounds an index row, so an upload with a path of a few
-// kilobytes used to fail at the store. Every parser refuses a path past
-// MaxPathLen now, and says that it is too long; one of exactly that length
-// is kept as it was written.
+// Every parser refuses a path past MaxPathLen, which says why, and says
+// that the path is too long; one of exactly that length is kept as it was
+// written.
 func TestParsersRefuseAPathThatIsTooLong(t *testing.T) {
 	// The limit counts bytes: this path is exactly as long as it allows
 	// and a character short of it, and with one more character has as many

@@ -136,15 +136,15 @@ func Detect(data []byte) string {
 
 // MaxPathLen is the longest file path, in bytes, a report may name. The
 // store keeps a row per file under a key the path is part of
-// (upload_files' primary key), and Postgres bounds an index row: 2684
-// bytes of path is all that one holds unless the path happens to compress,
-// and an upload with a longer one failed at the store. The limit is well
-// inside that, and no file a build measures comes near it: it is as long
-// as a path macOS takes at all (PATH_MAX) and four times Windows' MAX_PATH
-// of 260 characters. Linux's PATH_MAX of 4096 could not be the limit,
-// being more than the index holds. Declared here and not beside
-// store.MaxBranchLen, the store's other limit of this kind, because the
-// store imports this package.
+// (upload_files' primary key), so a path is bounded as a branch is, for
+// the reason store.MaxBranchLen gives: that key holds 2684 bytes of a
+// path that does not compress, and an upload with a longer one failed at
+// the store. The limit is well inside that, and no file a build measures
+// comes near it: it is as long as a path macOS takes at all (PATH_MAX)
+// and four times Windows' MAX_PATH of 260 characters. Linux's PATH_MAX of
+// 4096 could not be the limit, being more than the key holds. Declared
+// here and not beside store.MaxBranchLen because the store imports this
+// package.
 const MaxPathLen = 1024
 
 // pathErrLen is how much of a path that is too long its refusal quotes:
