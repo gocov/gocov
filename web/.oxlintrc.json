@@ -14,9 +14,5 @@
     "jsx-a11y/control-has-associated-label": "off",
     // vi.fn() takes its type from what it is assigned to or passed as.
     "vitest/require-mock-type-parameters": "off"
-  },
-  "env": {
-    "builtin": true,
-    "browser": true
   }
 }

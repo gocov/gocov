@@ -25,53 +25,110 @@ import (
 
 // The web app's types (web/src/lib/api/types.ts) and the DTOs in api*.go are
 // two hand-written descriptions of the same JSON. apiContractFile ties them:
-// it holds one real response of every /api/ui endpoint, each marked
-// `satisfies` the type the app's client declares for it, so `tsc` (part of
-// `npm run build`) refuses a field the server sends and the type lacks, one
-// the type requires and the server does not send, and one of the wrong
+// it holds real /api/ui requests and responses, each marked `satisfies` the
+// type the app's client declares for it, so `tsc` (part of `npm run build`)
+// refuses a field one side has and the other lacks, and one of the wrong
 // kind. This test keeps the file equal to what the server answers today.
 //
 // So a DTO change fails here until the file is regenerated, and the
 // regenerated file fails the web build until types.ts follows; a change to
 // types.ts alone fails the web build against the file as it stands.
+//
+// What it compares is what the samples hold. Two rules below keep that
+// from thinning out unnoticed: every /api/ui route is sampled or listed in
+// unsampledRoutes, and every field of every sampled type is filled in at
+// least one sample or listed in unfilledFields. What neither rule sees: an
+// optional field no sample carries, and the members of a literal union
+// that no sample happens to use.
 const apiContractFile = "../../web/src/test/api-contract.ts"
 
 var updateAPIContract = flag.Bool("update-api-contract", false,
 	"rewrite "+apiContractFile+" from the server's responses")
 
-// contractSample is one response in the file: the constant it becomes, the
-// TypeScript type it has to satisfy, and the request that produced it.
+// unsampledRoutes are the routes the file leaves out, and why.
+var unsampledRoutes = map[string]string{
+	"POST /api/ui/github/connect":                                      "needs a GitHub App installation; TestGitHubConnect covers its answer",
+	"POST /api/ui/mcp-authorize/approve":                               "answers with a one-time code, different on every run",
+	"POST /api/ui/workspace-settings/rotate-token/{forge}/{prefix...}": "answers with a new random token, in the shape reveal-token is sampled in",
+	"POST /api/ui/repo-settings/rotate-token/{forge}/{slug...}":        "answers with a new random token, in the shape reveal-token is sampled in",
+	"POST /api/ui/workspace-settings/delete/{forge}/{prefix...}":       "answers with no body",
+	"POST /api/ui/repo-settings/delete/{forge}/{slug...}":              "answers with no body",
+	"POST /api/ui/workspace-settings/reveal-token/{forge}/{prefix...}": "the same handler shape as the repo's reveal-token, which is sampled",
+}
+
+// unfilledFields are the fields that are null or empty in every sample, so
+// tsc learns nothing of their shape when filled, and why the seed leaves
+// them so. A field that is filled in any sample of its type is checked.
+var unfilledFields = map[string]string{
+	"Dashboard.stats.coverage_delta":   "compares with standings a week old; every row here is stamped now",
+	"Dashboard.trend[].joined":         "names a repo that arrived on a later day; every row here is stamped now",
+	"Dashboard.attention[].stale_days": "set for a repo whose last upload is days old; every row here is stamped now",
+}
+
+// contractSample is one value in the file: the constant it becomes, the
+// TypeScript type it has to satisfy, and where it came from.
 type contractSample struct {
 	name, tsType string
-	request      string // as the file's comment shows it
-	route        string // the mux pattern that answered, e.g. "GET /api/ui/session"
-	body         []byte
+	origin       string // as the file's comment shows it
+	route        string // the mux pattern that answered; "" for a request body
+	json         []byte
 }
 
 func TestUIAPIMatchesTheWebTypes(t *testing.T) {
 	samples := contractSamples(t)
-	// Every route the app reads has to be in the file, or a new one would
-	// go unchecked. The routes are read from apiRoutes' source: the mux
-	// does not list what it serves.
+
+	// The routes are read from apiRoutes' source: the mux does not list
+	// what it serves.
 	src, err := os.ReadFile("api.go")
 	if err != nil {
 		t.Fatal(err)
+	}
+	routes := regexp.MustCompile(`handle\("((?:GET|POST) /api/ui/[^"]+)"`).FindAllSubmatch(src, -1)
+	if len(routes) == 0 {
+		t.Fatal("found no /api/ui routes in api.go; the pattern above no longer matches how they are registered")
 	}
 	sampled := map[string]bool{}
 	for _, s := range samples {
 		sampled[s.route] = true
 	}
-	routes := regexp.MustCompile(`handle\("(GET /api/ui/[^"]+)"`).FindAllSubmatch(src, -1)
-	if len(routes) == 0 {
-		t.Fatal("found no GET /api/ui routes in api.go; the pattern above no longer matches how they are registered")
-	}
+	registered := map[string]bool{}
 	for _, m := range routes {
-		if route := string(m[1]); !sampled[route] {
-			t.Errorf("%s has no sample in contractSamples: add one, so its response is checked against the web type", route)
+		route := string(m[1])
+		registered[route] = true
+		_, exempt := unsampledRoutes[route]
+		switch {
+		case !sampled[route] && !exempt:
+			t.Errorf("%s has no sample in contractSamples: add one, so its answer is checked against the web type, or say in unsampledRoutes why not", route)
+		case sampled[route] && exempt:
+			t.Errorf("%s is sampled now; take it out of unsampledRoutes", route)
+		}
+	}
+	for route := range unsampledRoutes {
+		if !registered[route] {
+			t.Errorf("unsampledRoutes lists %s, which api.go does not register", route)
 		}
 	}
 
-	got := renderContract(samples)
+	filled := map[string]bool{}
+	for _, s := range samples {
+		markFilled(decodeSample(t, s), s.tsType, filled)
+	}
+	for _, field := range slices.Sorted(maps.Keys(filled)) {
+		_, known := unfilledFields[field]
+		switch {
+		case !filled[field] && !known:
+			t.Errorf("%s is null or empty in every sample, so its shape goes unchecked: seed it in contractSamples, or say in unfilledFields why not", field)
+		case filled[field] && known:
+			t.Errorf("%s is filled now; take it out of unfilledFields", field)
+		}
+	}
+	for field := range unfilledFields {
+		if _, seen := filled[field]; !seen {
+			t.Errorf("unfilledFields lists %s, which no sample has", field)
+		}
+	}
+
+	got := renderContract(t, samples)
 	if *updateAPIContract {
 		if err := os.WriteFile(apiContractFile, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -85,6 +142,7 @@ func TestUIAPIMatchesTheWebTypes(t *testing.T) {
 	if bytes.Equal(got, want) {
 		return
 	}
+	// The first line that differs, for a CI log where nobody can diff.
 	gotLines, wantLines := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
 	line := 0
 	for line < len(gotLines) && line < len(wantLines) && gotLines[line] == wantLines[line] {
@@ -119,11 +177,11 @@ example.com/m/b.go:1.1,3.2 2 1
 `
 )
 
-// contractSamples seeds two instances and asks them for every response the
-// app reads: a private one whose workspace is connected to its forge and
-// whose repo has a gate, two parts, a carried-forward part, a pull request
-// with diff coverage and test results; and a hosted one, new enough to be
-// on its onboarding page.
+// contractSamples seeds two instances and asks them for what the app reads
+// and sends. The private one has analytics on, a workspace connected to its
+// forge, a repo with a gate, two parts, a carried-forward part, a pull
+// request with diff coverage and test results, and a second repo failing
+// its gate. The hosted one is new enough to be on its onboarding page.
 func contractSamples(t *testing.T) []contractSample {
 	t.Helper()
 	ctx := t.Context()
@@ -145,8 +203,14 @@ func contractSamples(t *testing.T) []contractSample {
 		IgnorePaths:       []string{"**/generated/**"},
 		CarryforwardParts: []string{"web"},
 	}
-	if err := st.CreateRepo(ctx, repo); err != nil {
-		t.Fatal(err)
+	failing := &store.Repo{
+		Forge: "bitbucket", Slug: "acme/legacy", Token: "legacy-token", DefaultBranch: "main",
+		Gate: store.Gate{MinCoverage: new(float64(95))},
+	}
+	for _, r := range []*store.Repo{repo, failing} {
+		if err := st.CreateRepo(ctx, r); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ff := forgefake.New()
 	ff.DiffText = testPRDiff
@@ -156,22 +220,26 @@ func contractSamples(t *testing.T) []contractSample {
 			Store: st, Blobs: blobmem.New(), BaseURL: "https://gocov.example",
 			Auths:            []auth.Provider{&fakeProvider{identity: memberIdentity()}},
 			BitbucketConnect: &fakeBBConnect{grantForge: ff},
+			PostHog:          PostHog{Key: "phc_contract", Host: "https://eu.i.posthog.com"},
 		}),
 		store: st, forge: ff, repo: repo,
 	}
 
-	send := func(fields map[string]string, profile string) int64 {
+	send := func(token string, fields map[string]string, profile string) int64 {
 		t.Helper()
 		fields["path_prefix"] = "example.com"
-		rec := doUpload(t, f, repo.Token, fields, profile)
+		rec := doUpload(t, f, token, fields, profile)
 		wantStatus(t, rec, "upload", http.StatusCreated)
 		return decodeJSON[uploadResponse](t, rec).ID
 	}
-	send(map[string]string{"commit": "c1", "branch": "main", "part": "unit"}, testProfile)
-	send(map[string]string{"commit": "c1", "branch": "main", "part": "web"}, contractWebProfile)
+	// unit after web, so c2's unit part finds c1's as its baseline and the
+	// source view has a file to compare with.
+	send(repo.Token, map[string]string{"commit": "c1", "branch": "main", "part": "web"}, contractWebProfile)
+	send(repo.Token, map[string]string{"commit": "c1", "branch": "main", "part": "unit"}, testProfile)
 	// c2 uploads only its unit part; the repo carries web forward.
-	second := send(map[string]string{"commit": "c2", "branch": "main", "part": "unit"}, contractBetterProfile)
-	pr := send(map[string]string{"commit": "c3", "branch": "feat", "pr_id": "7", "part": "unit"}, testProfile)
+	second := send(repo.Token, map[string]string{"commit": "c2", "branch": "main", "part": "unit"}, contractBetterProfile)
+	pr := send(repo.Token, map[string]string{"commit": "c3", "branch": "feat", "pr_id": "7", "part": "unit"}, testProfile)
+	send(failing.Token, map[string]string{"commit": "l1", "branch": "main"}, testProfile)
 	wantStatus(t, postTestResults(t, f, repo.Token, map[string]string{"commit": "c2", "branch": "main"}, report(junitReport)),
 		"test results", http.StatusCreated)
 	drainCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -181,30 +249,47 @@ func contractSamples(t *testing.T) []contractSample {
 	}
 
 	sess := signIn(t, f, "/")
-	consent := "/api/ui/mcp-authorize?" + authorizeQuery(registerMCPClient(t, f, testRedirect)).Encode()
+	consent := authorizeQuery(registerMCPClient(t, f, testRedirect))
+	refused := authorizeQuery(consent.Get("client_id"))
+	refused.Set("resource", "https://elsewhere.example/mcp")
 
 	hosted := newHostedFixture(t, &fakeProvider{identity: memberIdentity()})
 	hostedSess := hostedSignIn(t, hosted, "/", "/onboarding")
 
 	var samples []contractSample
-	add := func(name, tsType, request string, from *fixture, method, path string, rec *httptest.ResponseRecorder) {
-		t.Helper()
-		wantStatus(t, rec, request, http.StatusOK)
-		_, route := from.srv.mux.Handler(httptest.NewRequest(method, path, nil))
-		samples = append(samples, contractSample{name: name, tsType: tsType, request: request, route: route, body: rec.Body.Bytes()})
-	}
-	read := func(name, tsType, path string, from *fixture, cookies ...*http.Cookie) {
+	answer := func(name, tsType string, from *fixture, method, path string, rec *httptest.ResponseRecorder) {
 		t.Helper()
 		// A long query (the OAuth one) is noise in the file's comment.
 		shown := path
 		if base, query, _ := strings.Cut(path, "?"); len(query) > 40 {
 			shown = base + "?…"
 		}
-		add(name, tsType, "GET "+shown, from, http.MethodGet, path, get(from, path, cookies...))
+		wantStatus(t, rec, method+" "+shown, http.StatusOK)
+		_, route := from.srv.mux.Handler(httptest.NewRequest(method, path, nil))
+		samples = append(samples, contractSample{name: name, tsType: tsType, origin: method + " " + shown, route: route, json: rec.Body.Bytes()})
+	}
+	read := func(name, tsType, path string, from *fixture, cookies ...*http.Cookie) {
+		t.Helper()
+		answer(name, tsType, from, http.MethodGet, path, get(from, path, cookies...))
+	}
+	// write posts body and samples the answer; a body with a type of its
+	// own is sampled too, so the app's input types are held to what the
+	// server accepts (it refuses a field it does not know).
+	write := func(name, tsType, path string, from *fixture, cookie *http.Cookie, bodyType string, body any) {
+		t.Helper()
+		if bodyType != "" {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			samples = append(samples, contractSample{name: name + "Input", tsType: bodyType, origin: "the body of POST " + path, json: raw})
+		}
+		answer(name, tsType, from, http.MethodPost, path, postJSON(t, from, path, body, cookie))
 	}
 
 	read("session", "Session", "/api/ui/session", f, sess)
 	read("login", "LoginInfo", "/api/ui/login", f)
+	read("loginDenied", "LoginInfo", "/api/ui/login?denied=1", f)
 	read("dashboard", "Dashboard", "/api/ui/dashboard", f, sess)
 	read("repoPage", "RepoPage", "/api/ui/repos/bitbucket/acme/widgets", f, sess)
 	read("repoUploads", "RepoUploads", "/api/ui/repo-uploads/bitbucket/acme/widgets", f, sess)
@@ -215,75 +300,80 @@ func contractSamples(t *testing.T) []contractSample {
 	read("repoSettings", "RepoSettings", "/api/ui/repo-settings/bitbucket/acme/widgets", f, sess)
 	read("setupInfo", "SetupInfo", "/api/ui/workspace-setup/bitbucket/acme", f, sess)
 	read("setupStatus", "SetupStatus", "/api/ui/workspace-setup-status/bitbucket/acme", f, sess)
-	read("mcpConsent", "McpConsent", consent, f, sess)
+	read("mcpConsent", "McpConsent", "/api/ui/mcp-authorize?"+consent.Encode(), f, sess)
+	read("mcpRefusedConsent", "McpConsent", "/api/ui/mcp-authorize?"+refused.Encode(), f, sess)
 	read("onboarding", "OnboardingInfo", "/api/ui/onboarding", hosted, hostedSess)
 
-	const reveal = "/api/ui/repo-settings/reveal-token/bitbucket/acme/widgets"
-	add("tokenReveal", "TokenReveal", "POST "+reveal, f, http.MethodPost, reveal, postJSON(t, f, reveal, nil, sess))
+	// The writes come last: they change what the reads above would say.
+	gate := map[string]any{"min_coverage": 70, "min_diff_coverage": 55, "max_coverage_drop": 3}
+	write("tokenReveal", "TokenReveal", "/api/ui/repo-settings/reveal-token/bitbucket/acme/widgets", f, sess, "", nil)
+	write("savedRepoSettings", "RepoSettings", "/api/ui/repo-settings/save/bitbucket/acme/widgets", f, sess, "RepoSettingsInput", map[string]any{
+		"default_branch": "main", "gate": gate, "ignore_paths": "**/generated/**",
+		"carryforward_parts": "web", "public_reports": true,
+	})
+	write("savedWorkspaceSettings", "WorkspaceSettings", "/api/ui/workspace-settings/save/bitbucket/acme", f, sess, "WorkspaceSettingsInput", map[string]any{
+		"default_branch": "main", "report_retention_days": 90, "gate": gate,
+	})
+	write("disconnectedWorkspace", "WorkspaceSettings", "/api/ui/workspace-settings/disconnect/bitbucket/acme", f, sess, "", nil)
+	write("registered", "RegisterResult", "/api/ui/onboarding/register", hosted, hostedSess, "RegisterInput", map[string]any{"prefix": "acme"})
 	return samples
 }
 
-// contractTime stands in for every timestamp: the store stamps rows with
-// the clock, and the file has to come out the same on every run.
-const contractTime = "2026-01-02T15:04:05Z"
+// contractTime and contractDate stand in for every timestamp and every
+// date: the store stamps rows with the clock and the dashboard's trend is
+// dated from it, and the file has to come out the same on every run and
+// every day.
+const (
+	contractTime = "2026-01-02T15:04:05Z"
+	contractDate = "2026-01-02"
+)
+
+// decodeSample reads a sample's JSON with its timestamps fixed.
+func decodeSample(t *testing.T, s contractSample) any {
+	t.Helper()
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(s.json))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("%s: %v", s.origin, err)
+	}
+	return fixTimes(v)
+}
 
 // renderContract writes the samples as one TypeScript module.
-func renderContract(samples []contractSample) []byte {
+func renderContract(t *testing.T, samples []contractSample) []byte {
+	t.Helper()
 	types := map[string]bool{}
 	for _, s := range samples {
 		types[s.tsType] = true
 	}
 	var b bytes.Buffer
-	b.WriteString(`// Code generated by internal/server/apicontract_test.go. DO NOT EDIT.
-//
-// One real response of every /api/ui endpoint the app reads, from a server
-// that test seeds, each checked by tsc against the type lib/api declares for
-// it. It is never imported: it exists to fail the build when the server's
-// JSON and types.ts disagree. When the Go test says it is stale:
-//
-//   go test ./internal/server -run TestUIAPIMatchesTheWebTypes -update-api-contract
-//
-// then fix types.ts until the build passes. A value that is null or empty
-// here says nothing about the shape it has when filled; those are listed
-// above each sample.
+	b.WriteString(`// Code generated by TestUIAPIMatchesTheWebTypes (internal/server/apicontract_test.go). DO NOT EDIT.
+// Real /api/ui requests and answers, checked by tsc against lib/api/types.ts; never imported.
+// Regenerate: go test ./internal/server -run TestUIAPIMatchesTheWebTypes -update-api-contract
 
 `)
 	fmt.Fprintf(&b, "import type {\n  %s,\n} from \"../lib/api/types\";\n", strings.Join(slices.Sorted(maps.Keys(types)), ",\n  "))
 	for _, s := range samples {
-		var v any
-		dec := json.NewDecoder(bytes.NewReader(s.body))
-		dec.UseNumber()
-		if err := dec.Decode(&v); err != nil {
-			panic(fmt.Sprintf("%s: %v", s.request, err))
-		}
-		v = fixTimes(v)
-		filled := map[string]bool{}
-		markFilled(v, "", filled)
-		var blind []string
-		for _, path := range slices.Sorted(maps.Keys(filled)) {
-			if !filled[path] {
-				blind = append(blind, path)
-			}
-		}
-		out, err := json.MarshalIndent(v, "", "  ")
+		out, err := json.MarshalIndent(decodeSample(t, s), "", "  ")
 		if err != nil {
-			panic(err)
+			t.Fatal(err)
 		}
-		fmt.Fprintf(&b, "\n// %s\n", s.request)
-		if len(blind) > 0 {
-			fmt.Fprintf(&b, "// Null or empty here: %s.\n", strings.Join(blind, ", "))
-		}
-		fmt.Fprintf(&b, "export const %s = %s satisfies %s;\n", s.name, out, s.tsType)
+		fmt.Fprintf(&b, "\n// %s\nexport const %s = %s satisfies %s;\n", s.origin, s.name, out, s.tsType)
 	}
 	return b.Bytes()
 }
 
-// fixTimes replaces every RFC 3339 timestamp in a decoded response.
+// fixTimes replaces every RFC 3339 timestamp and every date in a decoded
+// response.
 func fixTimes(v any) any {
 	switch v := v.(type) {
 	case string:
 		if _, err := time.Parse(time.RFC3339Nano, v); err == nil {
 			return contractTime
+		}
+		if _, err := time.Parse(time.DateOnly, v); err == nil {
+			return contractDate
 		}
 	case []any:
 		for i := range v {
@@ -297,10 +387,10 @@ func fixTimes(v any) any {
 	return v
 }
 
-// markFilled records, for every path in a decoded response, whether any
-// value at it is something other than null or an empty list or object:
-// those are the values tsc can say nothing about. Elements of a list share
-// one path, so one filled element is enough.
+// markFilled records, for every field under path in a decoded sample,
+// whether any value seen at it is something other than null or an empty
+// list or object: those are the values tsc can say nothing about. Elements
+// of a list share one path, so one filled element is enough.
 func markFilled(v any, path string, filled map[string]bool) {
 	some := true
 	switch v := v.(type) {
@@ -314,10 +404,8 @@ func markFilled(v any, path string, filled map[string]bool) {
 	case map[string]any:
 		some = len(v) > 0
 		for k, e := range v {
-			markFilled(e, strings.TrimPrefix(path+"."+k, "."), filled)
+			markFilled(e, path+"."+k, filled)
 		}
 	}
-	if path != "" {
-		filled[path] = filled[path] || some
-	}
+	filled[path] = filled[path] || some
 }
