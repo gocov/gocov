@@ -238,3 +238,71 @@ func TestAPIRejectsCrossOriginWrites(t *testing.T) {
 		t.Errorf("cross-site POST status = %d, want 403", rec.Code)
 	}
 }
+
+// A JSON string can spell a NUL byte, as its own escape for U+0000, and
+// the decoder makes one of it. No form of the app's can send that and no
+// column can hold it: the save used to fail at the store with a 500. The
+// body is malformed, wherever in it the string is, and nothing is saved.
+func TestAPIRefusesANULInAString(t *testing.T) {
+	f, sess := newWorkspaceFixture(t, true)
+	for _, tc := range []struct {
+		name, path string
+		body       any
+	}{
+		{"a repo's base branch", "/api/ui/repo-settings/save/bitbucket/acme/widgets", repoSettingsInput{DefaultBranch: "ma\x00in"}},
+		{"a repo's ignored files", "/api/ui/repo-settings/save/bitbucket/acme/widgets", repoSettingsInput{DefaultBranch: "main", IgnorePaths: "vendor/**\ngen\x00erated/**"}},
+		{"a repo's carried parts", "/api/ui/repo-settings/save/bitbucket/acme/widgets", repoSettingsInput{DefaultBranch: "main", CarryforwardParts: "back\x00end"}},
+		{"a workspace's base branch", "/api/ui/workspace-settings/save/bitbucket/acme", workspaceSettingsInput{DefaultBranch: "ma\x00in"}},
+		{"a sign-in link", "/api/ui/mcp-authorize/approve", map[string]string{"query": "?client_id=\x00"}},
+	} {
+		rec := postJSON(t, f, tc.path, tc.body, sess)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "a NUL byte in a string") {
+			t.Errorf("%s: status = %d, body = %s; want 400 for the NUL byte", tc.name, rec.Code, rec.Body)
+		}
+	}
+	ctx := t.Context()
+	repo, err := f.store.RepoBySlug(ctx, "bitbucket", "acme/widgets")
+	if err != nil || repo.DefaultBranch != "main" || len(repo.IgnorePaths) != 0 || len(repo.CarryforwardParts) != 0 {
+		t.Errorf("the repo after the refusals: %+v, %v", repo, err)
+	}
+	if ws, err := f.store.WorkspaceByPrefix(ctx, "bitbucket", "acme"); err != nil || ws.DefaultBranch != "main" {
+		t.Errorf("the workspace after the refusals: %+v, %v", ws, err)
+	}
+
+	// Who may not save still hears that first: the body is read after the
+	// access decision, so a refusal of it tells a stranger nothing.
+	stranger := newAuthFixture(t, &fakeProvider{identity: memberIdentity()}, nil)
+	rec := postJSON(t, stranger, "/api/ui/repo-settings/save/bitbucket/acme/widgets", repoSettingsInput{DefaultBranch: "ma\x00in"})
+	wantStatus(t, rec, "signed out", http.StatusUnauthorized)
+}
+
+func TestReadJSONLooksAtEveryString(t *testing.T) {
+	type body struct {
+		Name  string              `json:"name"`
+		List  []string            `json:"list"`
+		Inner *struct{ V string } `json:"inner"`
+		Tags  map[string]string   `json:"tags"`
+	}
+	for raw, want := range map[string]bool{
+		`{"name":"main","list":["a","b"],"inner":{"V":"x"},"tags":{"k":"v"}}`: true,
+		`{"name":"ünï ✓ \t tab"}`:                                             true,
+		`{"name":"a` + nulEscape + `b"}`:                                      false,
+		`{"list":["a","` + nulEscape + `"]}`:                                  false,
+		`{"inner":{"V":"` + nulEscape + `"}}`:                                 false,
+		`{"tags":{"k":"` + nulEscape + `"}}`:                                  false,
+		`{"tags":{"` + nulEscape + `":"v"}}`:                                  false,
+		`{"name":"not json`:                                                   false,
+		`{"nobody":"reads this"}`:                                             false,
+	} {
+		rec := httptest.NewRecorder()
+		var v body
+		got := readJSON(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(raw)), &v)
+		if got != want || (!got && rec.Code != http.StatusBadRequest) {
+			t.Errorf("readJSON(%s) = %v (status %d), want %v", raw, got, rec.Code, want)
+		}
+	}
+}
+
+// nulEscape is JSON's spelling of a NUL byte inside a string, put together
+// here so that no editor or tool reads it as one.
+const nulEscape = `\u` + `0000`

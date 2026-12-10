@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/gocov/gocov/internal/store"
 )
@@ -272,5 +273,54 @@ func TestMCPUnknownTokenIsRefused(t *testing.T) {
 	wantStatus(t, rec, "/mcp", http.StatusUnauthorized)
 	if got := rec.Header().Get("WWW-Authenticate"); !strings.Contains(got, `error="invalid_token"`) {
 		t.Errorf("WWW-Authenticate = %q", got)
+	}
+}
+
+// A client's name is only shown, on the consent page, and is kept with
+// each token issued to it. A registration makes text of it rather than
+// refusing the client; with a NUL byte in it the token's row used to fail
+// at the store, after the code was spent.
+func TestMCPClientNameIsMadeText(t *testing.T) {
+	f := newPublicFixture(t, store.VisibilityPrivate, true)
+	sess := signIn(t, f, "/")
+	rec := postJSON(t, f, "/mcp/register", map[string]any{"client_name": " Clau\x00de ", "redirect_uris": []string{testRedirect}})
+	wantStatus(t, rec, "register", http.StatusCreated)
+	reg := decodeJSON[map[string]any](t, rec)
+	if want := "Clau" + string(utf8.RuneError) + "de"; reg["client_name"] != want {
+		t.Fatalf("registered as %q, want %q", reg["client_name"], want)
+	}
+	clientID, _ := reg["client_id"].(string)
+	back := approve(t, f, authorizeQuery(clientID), sess)
+	wantStatus(t, exchange(f, codeForm(clientID, back.Query().Get("code"), testVerifier)), "exchange", http.StatusOK)
+
+	// A client's id is its registration, so anyone can write one. With a
+	// name that is not text it is not one this server issued.
+	forged := mcpClient{Name: "Clau\x00de", RedirectURIs: []string{testRedirect}}.id()
+	if rec := get(f, "/api/ui/mcp-authorize?"+authorizeQuery(forged).Encode(), sess); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("consent for a forged client id: status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if rec := postJSON(t, f, "/api/ui/mcp-authorize/approve", map[string]string{"query": authorizeQuery(forged).Encode()}, sess); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("approval of a forged client id: status = %d, body = %s", rec.Code, rec.Body)
+	}
+}
+
+// The PKCE challenge is kept with the code. The approval posts the
+// request's query inside a JSON string, so an escape in it is resolved
+// only once the body has been read: a challenge that is not text goes back
+// to the client as the invalid request it is, and no code is issued.
+func TestMCPChallengeThatIsNotTextIsRefused(t *testing.T) {
+	f := newPublicFixture(t, store.VisibilityPrivate, true)
+	clientID := registerMCPClient(t, f, testRedirect)
+	sess := signIn(t, f, "/")
+	for _, challenge := range []string{"abc\x00def", "\xff\xfe"} {
+		q := authorizeQuery(clientID)
+		q.Set("code_challenge", challenge)
+		rec := postJSON(t, f, "/api/ui/mcp-authorize/approve", map[string]string{"query": "?" + q.Encode()}, sess)
+		wantStatus(t, rec, "approve", http.StatusOK)
+		dto := decodeJSON[mcpConsentDTO](t, rec)
+		back, _ := url.Parse(dto.Redirect)
+		if back == nil || back.Query().Get("error") != "invalid_request" || back.Query().Get("code") != "" || dto.Refusal == "" {
+			t.Errorf("challenge %q: %+v", challenge, dto)
+		}
 	}
 }

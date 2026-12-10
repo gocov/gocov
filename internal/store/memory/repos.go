@@ -11,6 +11,9 @@ import (
 )
 
 func (s *Store) CreateRepo(_ context.Context, r *store.Repo) error {
+	if err := refuse(r); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Mirror the Postgres UNIQUE constraints; autoCreateRepo's concurrent
@@ -44,6 +47,9 @@ func copyRepo(r *store.Repo) *store.Repo {
 }
 
 func (s *Store) UpdateRepo(_ context.Context, r *store.Repo) error {
+	if err := refuse(r); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	existing, ok := s.repos[r.ID]
@@ -81,6 +87,9 @@ func (s *Store) PublicRepoRefs(_ context.Context, limit int) ([]store.RepoRef, e
 }
 
 func (s *Store) SetRepoVisibility(_ context.Context, repoID int64, visibility string, checkedAt time.Time) error {
+	if err := refuse(visibility); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.repos[repoID]
@@ -137,6 +146,9 @@ func (s *Store) RepoByID(_ context.Context, id int64) (*store.Repo, error) {
 }
 
 func (s *Store) RepoBySlug(_ context.Context, forge, slug string) (*store.Repo, error) {
+	if err := refuse(forge, slug); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := find(s.repos, func(r *store.Repo) bool { return r.Forge == forge && r.Slug == slug })
@@ -147,6 +159,9 @@ func (s *Store) RepoBySlug(_ context.Context, forge, slug string) (*store.Repo, 
 }
 
 func (s *Store) RepoByToken(_ context.Context, token string) (*store.Repo, error) {
+	if err := refuse(token); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := find(s.repos, func(r *store.Repo) bool { return r.Token == token })
@@ -168,6 +183,9 @@ func (s *Store) ListRepos(_ context.Context) ([]*store.Repo, error) {
 }
 
 func (s *Store) ListWorkspaceRepos(_ context.Context, forge, prefix string) ([]*store.Repo, error) {
+	if err := refuse(forge, prefix); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ws := &store.Workspace{Forge: forge, Prefix: prefix}

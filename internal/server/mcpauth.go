@@ -36,10 +36,10 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/gocov/gocov/internal/core"
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 const (
@@ -205,8 +205,11 @@ func validateMCPClient(c mcpClient) string {
 			return "unsupported redirect_uri " + u
 		}
 	}
-	if len(c.Name) > maxMCPClientNameLen || !utf8.ValidString(c.Name) {
-		return "client_name is too long"
+	// The name is kept with each token it is issued. A registration cleans
+	// it (handleMCPRegister), so an id whose name is not text is not one
+	// this server issued.
+	if len(c.Name) > maxMCPClientNameLen || !text.Storable(c.Name) {
+		return "client_name is too long, or is not text"
 	}
 	return ""
 }
@@ -268,7 +271,10 @@ func (s *Server) handleMCPRegister(w http.ResponseWriter, r *http.Request) {
 		s.oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "only the authorization_code grant is supported")
 		return
 	}
-	c := mcpClient{Name: strings.TrimSpace(req.ClientName), RedirectURIs: req.RedirectURIs}
+	// The name is only shown, on the consent page: made text of rather
+	// than refused (text.Clean), and before it is cut, since that can
+	// lengthen it.
+	c := mcpClient{Name: strings.TrimSpace(text.Clean(req.ClientName)), RedirectURIs: req.RedirectURIs}
 	if len(c.Name) > maxMCPClientNameLen {
 		c.Name = strings.ToValidUTF8(c.Name[:maxMCPClientNameLen], "")
 	}
@@ -330,7 +336,9 @@ func (s *Server) parseMCPAuthRequest(q url.Values) (req *mcpAuthRequest, errRedi
 	switch {
 	case q.Get("response_type") != "code":
 		return fail("unsupported_response_type", "only response_type=code is supported")
-	case req.challenge == "" || q.Get("code_challenge_method") != "S256":
+	case req.challenge == "" || !text.Storable(req.challenge) || q.Get("code_challenge_method") != "S256":
+		// The challenge is kept with the code: one that is not text is no
+		// S256 challenge, and no row.
 		return fail("invalid_request", "PKCE with code_challenge_method=S256 is required")
 	case !s.mcpResourceAccepted(q.Get("resource")):
 		return fail("invalid_target", "this server issues tokens for "+s.mcpResource()+" only")

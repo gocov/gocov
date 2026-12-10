@@ -3,9 +3,9 @@ package profile
 import (
 	"bytes"
 	"slices"
-	"strings"
 	"testing"
-	"unicode/utf8"
+
+	"github.com/gocov/gocov/internal/text"
 )
 
 // A report is whatever a CI job posts, and a fork's pull request can post
@@ -83,7 +83,7 @@ func checkProfile(t *testing.T, what string, p *Profile) {
 		switch {
 		case file.Path == "":
 			t.Fatalf("%s: a file with no path", what)
-		case !utf8.ValidString(file.Path) || strings.ContainsRune(file.Path, 0):
+		case !text.Storable(file.Path):
 			t.Fatalf("%s: path %q is not text a database can store", what, file.Path)
 		case i > 0 && p.Files[i-1].Path >= file.Path:
 			t.Fatalf("%s: files out of order or repeated: %q then %q", what, p.Files[i-1].Path, file.Path)

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -27,6 +28,7 @@ import (
 	"github.com/gocov/gocov/internal/ignore"
 	"github.com/gocov/gocov/internal/profile"
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 // maxUploadBytes bounds the whole multipart request body.
@@ -188,9 +190,17 @@ func buildUploadMeta(r *http.Request, filenames []string, rawLen int, elapsed ti
 	return m
 }
 
-// clip trims surrounding space and caps a string to n runes.
+// displayFields are the form fields that are only ever shown: who uploaded,
+// and the commit's subject and author. A commit written in Latin-1 has a
+// subject that is not UTF-8, and its coverage is no worse for it, so these
+// are not refused for what they carry (parseUploadBody): clip makes text
+// of them, as it does of the files' names.
+var displayFields = map[string]bool{"uploader": true, "commit_message": true, "commit_author": true}
+
+// clip makes text of a string that is only shown (text.Clean), trims
+// surrounding space and caps it to n runes.
 func clip(s string, n int) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(text.Clean(s))
 	if r := []rune(s); len(r) > n {
 		return strings.TrimSpace(string(r[:n]))
 	}
@@ -359,11 +369,27 @@ func (s *Server) authFormCredential(w http.ResponseWriter, r *http.Request) (*to
 // the no-token paths call it first, to read their credential fields before
 // the request proper is validated: ParseMultipartForm is idempotent, so the
 // second call is a no-op.
+//
+// A field's value is the sender's bytes, and most fields name something the
+// store is then asked about or told to keep — a repo, a branch, a pull
+// request. One that is not text (text.Storable) is refused here, for every
+// endpoint and every credential at once, rather than failing at the store.
+// Only the fields that are shown and nothing else are let through, for clip
+// to make text of.
 func (s *Server) parseUploadBody(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(formMemory); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid multipart form: %v", err)
 		return false
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.MultipartForm.Value)) {
+		if displayFields[name] {
+			continue
+		}
+		if _, found := text.Unstorable(r.MultipartForm.Value[name]); found {
+			httpError(w, http.StatusBadRequest, "invalid field %q: want UTF-8 text with no NUL byte", name)
+			return false
+		}
 	}
 	return true
 }

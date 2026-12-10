@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/gocov/gocov/internal/mcp"
 	"github.com/gocov/gocov/internal/oidc"
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 //go:embed static
@@ -332,7 +334,29 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) Drain(ctx context.Context) error { return s.pipeline.Drain(ctx) }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Before any route: a path value or a query parameter is a store
+	// lookup in most handlers, and the answer here depends on the request
+	// alone, so it tells nobody what exists.
+	if !urlIsText(r.URL) {
+		httpError(w, http.StatusBadRequest, "malformed URL: a NUL byte, or text that is not UTF-8, in its path or query")
+		return
+	}
 	s.handler.ServeHTTP(w, r)
+}
+
+// urlIsText reports whether the URL's path and query, percent-escapes
+// resolved, are text (text.Storable). An escape can spell any byte, a slug
+// with %00 in it or a branch of %ff, and the store cannot be asked about
+// those: the query fails where the handler expected "not found".
+func urlIsText(u *url.URL) bool {
+	if !text.Storable(u.Path) {
+		return false
+	}
+	if u.RawQuery == "" {
+		return true
+	}
+	_, found := text.Unstorable(u.Query())
+	return !found
 }
 
 // handleNotFound is the catch-all for paths no route claims. Browser

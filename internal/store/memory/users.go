@@ -12,6 +12,9 @@ import (
 )
 
 func (s *Store) SetUserMemberships(_ context.Context, userID int64, memberships []store.Membership) error {
+	if err := refuse(memberships); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(memberships) == 0 {
@@ -61,6 +64,9 @@ func (s *Store) ListWorkspacesForUser(_ context.Context, userID int64) ([]*store
 }
 
 func (s *Store) UpsertUser(_ context.Context, u *store.User) error {
+	if err := refuse(u); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
@@ -126,6 +132,9 @@ func (s *Store) DeleteUser(_ context.Context, id int64) error {
 }
 
 func (s *Store) CreateSession(_ context.Context, sess *store.Session) error {
+	if err := refuse(sess); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.users[sess.UserID]; !ok {
@@ -139,6 +148,9 @@ func (s *Store) CreateSession(_ context.Context, sess *store.Session) error {
 }
 
 func (s *Store) UserBySession(_ context.Context, tokenHash string) (*store.User, error) {
+	if err := refuse(tokenHash); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[tokenHash]
@@ -157,6 +169,9 @@ func (s *Store) UserBySession(_ context.Context, tokenHash string) (*store.User,
 }
 
 func (s *Store) DeleteSession(_ context.Context, tokenHash string) error {
+	if err := refuse(tokenHash); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.sessions[tokenHash]; !ok {
@@ -167,6 +182,9 @@ func (s *Store) DeleteSession(_ context.Context, tokenHash string) error {
 }
 
 func (s *Store) CreateOAuthCode(_ context.Context, c *store.OAuthCode) error {
+	if err := refuse(c); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.users[c.UserID]; !ok {
@@ -177,6 +195,9 @@ func (s *Store) CreateOAuthCode(_ context.Context, c *store.OAuthCode) error {
 }
 
 func (s *Store) ConsumeOAuthCode(_ context.Context, codeHash string) (*store.OAuthCode, error) {
+	if err := refuse(codeHash); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.oauthCodes[codeHash]
@@ -191,6 +212,9 @@ func (s *Store) ConsumeOAuthCode(_ context.Context, codeHash string) (*store.OAu
 }
 
 func (s *Store) CreateMCPToken(_ context.Context, t *store.MCPToken) error {
+	if err := refuse(t); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.users[t.UserID]; !ok {
@@ -204,6 +228,9 @@ func (s *Store) CreateMCPToken(_ context.Context, t *store.MCPToken) error {
 }
 
 func (s *Store) UserByMCPToken(_ context.Context, tokenHash string) (*store.User, error) {
+	if err := refuse(tokenHash); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.mcpTokens[tokenHash]

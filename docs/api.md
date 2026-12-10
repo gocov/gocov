@@ -34,6 +34,8 @@ its gate, `false` when it passed or the repository has no gate. `gate` is the sa
 `failed: <reasons>`, and is left out when the repository has no gate. A server from before `gate_failed` sends only
 `gate`; there, a verdict that starts with `failed` is a failed gate.
 
+A part whose value is not text, one with a NUL byte or with bytes that are not UTF-8, is a `400` that names the part.
+
 Uploads are refused with `422` when the ignore patterns, matched against this report's file paths, would cost more
 work than one upload is allowed (`ignore patterns are too costly to match against this report's file paths`): use
 fewer or simpler patterns, or shorter paths. Uploads without the `Authorization` header (the OIDC and tokenless
@@ -155,6 +157,9 @@ another repo. A credential that is not one at all (an unknown token, or an OIDC 
   as its pull-request comment did: the PR's branch and diff, and the verdict that diff gives. `base` and `delta`
   stay the commit's own either way.
 - `404` also answers a commit with no report yet, or a branch with none.
+- `400` answers a URL that is not text: a NUL byte, or bytes that are not UTF-8, in the path or in a query value,
+  percent-encoded or not. No repo, commit or branch has such a name, so the answer is the same whether or not the
+  repo exists. Every other URL on the server, the badge included, is answered the same way.
 
 Fields are only ever added: a client should ignore the ones it does not know.
 

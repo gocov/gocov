@@ -12,6 +12,7 @@ import (
 	"github.com/gocov/gocov/internal/core"
 	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 // lookupUploadToken authenticates the Bearer token as either a per-repo
@@ -19,6 +20,14 @@ import (
 // before the request body is parsed.
 func (s *Server) lookupUploadToken(w http.ResponseWriter, r *http.Request, token string) (*store.Repo, *store.Workspace, bool) {
 	ctx := r.Context()
+	// Tokens are looked up as they are sent. A header value can carry any
+	// byte above ASCII (net/http refuses only the control characters), and
+	// one that is not text is no token: the answer an unknown one gets,
+	// without asking the store what it cannot be asked.
+	if !text.Storable(token) {
+		httpError(w, http.StatusUnauthorized, "invalid token")
+		return nil, nil, false
+	}
 	repo, err := s.store.RepoByToken(ctx, token)
 	if err == nil {
 		return repo, nil, true

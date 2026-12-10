@@ -10,6 +10,9 @@ import (
 )
 
 func (s *Store) ReplaceTestRun(_ context.Context, run *store.TestRun, cases []store.TestCase) error {
+	if err := refuse(run, cases); err != nil {
+		return err
+	}
 	run.Count(cases)
 	stored := *run
 	// Postgres keeps durations in whole microseconds.
@@ -41,6 +44,9 @@ func (s *Store) ReplaceTestRun(_ context.Context, run *store.TestRun, cases []st
 }
 
 func (s *Store) CommitTestParts(_ context.Context, repoID int64, commitSHA string) ([]string, error) {
+	if err := refuse(commitSHA); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []string
@@ -53,6 +59,9 @@ func (s *Store) CommitTestParts(_ context.Context, repoID int64, commitSHA strin
 }
 
 func (s *Store) SlowestTests(_ context.Context, repoID int64, branch string, limit int) (*store.TestSnapshot, error) {
+	if err := refuse(branch); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	isDefault := s.isDefaultBranchLocked(repoID, branch)

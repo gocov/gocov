@@ -5,8 +5,10 @@
 package storetest
 
 import (
+	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/gocov/gocov/internal/store"
 )
@@ -46,6 +48,7 @@ func Run(t *testing.T, newStore func(*testing.T) store.Store) {
 	t.Run("NamesAreScopedPerForge", func(t *testing.T) { namesAreScopedPerForge(t, newStore) })
 	t.Run("WorkspaceGrantStaysOnItsForge", func(t *testing.T) { workspaceGrantStaysOnItsForge(t, newStore) })
 	t.Run("ConnectionFlagWritesAreNarrow", func(t *testing.T) { connectionFlagWritesAreNarrow(t, newStore) })
+	t.Run("UnstorableTextIsRefused", func(t *testing.T) { unstorableTextIsRefused(t, newStore) })
 }
 
 func gateBasePctRoundTrip(t *testing.T, newStore func(*testing.T) store.Store) {
@@ -200,5 +203,205 @@ func namesAreScopedPerForge(t *testing.T, newStore func(*testing.T) store.Store)
 	}
 	if _, err := s.RepoByID(ctx, bbRepo.ID); err != nil {
 		t.Errorf("the bitbucket namesake was cascaded away: %v", err)
+	}
+}
+
+// A string with a NUL byte, or that is not UTF-8, is not text to Postgres:
+// the statement fails, whether the value was to be kept or only compared.
+// Every store refuses it the same way, so a handler that lets such a
+// string through fails its tests as it would fail in production. A refused
+// lookup is an error and not "not found", which a caller would take for an
+// answer; a refused write keeps nothing.
+func unstorableTextIsRefused(t *testing.T, newStore func(*testing.T) store.Store) {
+	st := newStore(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws := &store.Workspace{Forge: "github", Prefix: "acme", Token: "ws-tok", DefaultBranch: "main"}
+	must(st.CreateWorkspace(ctx, ws))
+	repo := &store.Repo{Forge: "github", Slug: "acme/widgets", Token: "tok", DefaultBranch: "main"}
+	must(st.CreateRepo(ctx, repo))
+	user := &store.User{Forge: "github", ForgeUUID: "u-1", DisplayName: "Ada"}
+	must(st.UpsertUser(ctx, user))
+	upload := &store.Upload{RepoID: repo.ID, CommitSHA: "c1", Branch: "main", Format: "go", Part: "default"}
+	must(st.CreateUpload(ctx, upload, []*store.UploadFile{{Path: "a.go"}}))
+	must(st.UpsertCommitReport(ctx, &store.CommitReport{RepoID: repo.ID, CommitSHA: "c1", Branch: "main", PartCount: 1}))
+
+	soon := time.Now().Add(time.Hour)
+	newUpload := func() *store.Upload {
+		return &store.Upload{RepoID: repo.ID, CommitSHA: "c2", Branch: "main", Format: "go", Part: "default"}
+	}
+	calls := []struct {
+		name string
+		call func(bad string) error
+	}{
+		// What a request names: looked up, never kept.
+		{"RepoBySlug, the forge", func(bad string) error { _, err := st.RepoBySlug(ctx, bad, "acme/widgets"); return err }},
+		{"RepoBySlug, the slug", func(bad string) error { _, err := st.RepoBySlug(ctx, "github", "acme/"+bad); return err }},
+		{"RepoByToken", func(bad string) error { _, err := st.RepoByToken(ctx, bad); return err }},
+		{"ListWorkspaceRepos", func(bad string) error { _, err := st.ListWorkspaceRepos(ctx, "github", bad); return err }},
+		{"WorkspaceByPrefix", func(bad string) error { _, err := st.WorkspaceByPrefix(ctx, "github", bad); return err }},
+		{"WorkspaceByToken", func(bad string) error { _, err := st.WorkspaceByToken(ctx, bad); return err }},
+		{"UserBySession", func(bad string) error { _, err := st.UserBySession(ctx, bad); return err }},
+		{"DeleteSession", func(bad string) error { return st.DeleteSession(ctx, bad) }},
+		{"ConsumeOAuthCode", func(bad string) error { _, err := st.ConsumeOAuthCode(ctx, bad); return err }},
+		{"UserByMCPToken", func(bad string) error { _, err := st.UserByMCPToken(ctx, bad); return err }},
+		{"ListBranchUploads", func(bad string) error { _, err := st.ListBranchUploads(ctx, repo.ID, bad, 0, 10); return err }},
+		{"LatestPassedUpload, the branch", func(bad string) error { _, err := st.LatestPassedUpload(ctx, repo.ID, bad, 0, ""); return err }},
+		{"LatestPassedUpload, the commit", func(bad string) error { _, err := st.LatestPassedUpload(ctx, repo.ID, "main", 0, bad); return err }},
+		{"UploadFile", func(bad string) error { _, err := st.UploadFile(ctx, upload.ID, bad); return err }},
+		{"LatestUploadsPerPart", func(bad string) error { _, err := st.LatestUploadsPerPart(ctx, repo.ID, bad); return err }},
+		{"ReportUploads", func(bad string) error { _, err := st.ReportUploads(ctx, repo.ID, bad); return err }},
+		{"CommitParts", func(bad string) error { _, err := st.CommitParts(ctx, repo.ID, bad); return err }},
+		{"CommitReport", func(bad string) error { _, err := st.CommitReport(ctx, repo.ID, bad); return err }},
+		{"LatestPassedCommitReport", func(bad string) error {
+			_, err := st.LatestPassedCommitReport(ctx, repo.ID, bad, 0, "")
+			return err
+		}},
+		{"ListBranchCommitReports", func(bad string) error { _, err := st.ListBranchCommitReports(ctx, repo.ID, bad, 10); return err }},
+		{"CarrySources, the branch", func(bad string) error {
+			_, err := st.CarrySources(ctx, repo.ID, bad, "c1", []string{"default"}, 5)
+			return err
+		}},
+		{"CarrySources, a part", func(bad string) error {
+			_, err := st.CarrySources(ctx, repo.ID, "main", "c1", []string{bad}, 5)
+			return err
+		}},
+		{"ClaimPush", func(bad string) error { _, _, err := st.ClaimPush(ctx, repo.ID, bad, 1, time.Minute); return err }},
+		{"FinishPush", func(bad string) error { _, err := st.FinishPush(ctx, repo.ID, bad, 1, soon, false); return err }},
+		{"CommitTestParts", func(bad string) error { _, err := st.CommitTestParts(ctx, repo.ID, bad); return err }},
+		{"SlowestTests", func(bad string) error { _, err := st.SlowestTests(ctx, repo.ID, bad, 5); return err }},
+		{"ReleaseTokenlessUpload", func(bad string) error {
+			return st.ReleaseTokenlessUpload(ctx, repo.ID, store.ClaimCoverage, 1, 1, bad)
+		}},
+
+		// What a request asks to keep.
+		{"CreateRepo, the slug", func(bad string) error {
+			return st.CreateRepo(ctx, &store.Repo{Forge: "github", Slug: "acme/" + bad, Token: "tok-2", DefaultBranch: "main"})
+		}},
+		{"CreateRepo, an ignore pattern", func(bad string) error {
+			return st.CreateRepo(ctx, &store.Repo{Forge: "github", Slug: "acme/new", Token: "tok-2", DefaultBranch: "main", IgnorePaths: []string{bad}})
+		}},
+		{"UpdateRepo, the default branch", func(bad string) error {
+			r := *repo
+			r.DefaultBranch = bad
+			return st.UpdateRepo(ctx, &r)
+		}},
+		{"UpdateRepo, a carried part", func(bad string) error {
+			r := *repo
+			r.CarryforwardParts = []string{"backend", bad}
+			return st.UpdateRepo(ctx, &r)
+		}},
+		{"SetRepoVisibility", func(bad string) error { return st.SetRepoVisibility(ctx, repo.ID, bad, time.Now()) }},
+		{"CreateWorkspace", func(bad string) error {
+			return st.CreateWorkspace(ctx, &store.Workspace{Forge: "github", Prefix: bad, Token: "ws-tok-2", DefaultBranch: "main"})
+		}},
+		{"RegisterWorkspace", func(bad string) error {
+			return st.RegisterWorkspace(ctx, &store.Workspace{Forge: "github", Prefix: bad, Token: "ws-tok-2", DefaultBranch: "main"}, user.ID)
+		}},
+		{"UpdateWorkspace", func(bad string) error {
+			w := *ws
+			w.DefaultBranch = bad
+			return st.UpdateWorkspace(ctx, &w)
+		}},
+		{"MarkWorkspaceGrantBroken", func(bad string) error { return st.MarkWorkspaceGrantBroken(ctx, ws.ID, "gitlab", bad) }},
+		{"UpsertUser", func(bad string) error {
+			return st.UpsertUser(ctx, &store.User{Forge: "github", ForgeUUID: "u-2", DisplayName: bad})
+		}},
+		{"CreateSession", func(bad string) error {
+			return st.CreateSession(ctx, &store.Session{TokenHash: bad, UserID: user.ID, ExpiresAt: soon})
+		}},
+		{"CreateOAuthCode", func(bad string) error {
+			return st.CreateOAuthCode(ctx, &store.OAuthCode{
+				CodeHash: "code-hash", UserID: user.ID, ClientID: "client", RedirectURI: "https://client.example/cb",
+				CodeChallenge: bad, ExpiresAt: soon,
+			})
+		}},
+		{"CreateMCPToken", func(bad string) error {
+			return st.CreateMCPToken(ctx, &store.MCPToken{TokenHash: "token-hash", UserID: user.ID, ClientName: bad, ExpiresAt: soon})
+		}},
+		{"CreateUpload, the branch", func(bad string) error {
+			u := newUpload()
+			u.Branch = bad
+			return st.CreateUpload(ctx, u, nil)
+		}},
+		{"CreateUpload, the pull request", func(bad string) error {
+			u := newUpload()
+			u.PRID = bad
+			return st.CreateUpload(ctx, u, nil)
+		}},
+		{"CreateUpload, the path prefix", func(bad string) error {
+			u := newUpload()
+			u.PathPrefix = bad
+			return st.CreateUpload(ctx, u, nil)
+		}},
+		{"CreateUpload, a file's path", func(bad string) error {
+			return st.CreateUpload(ctx, newUpload(), []*store.UploadFile{{Path: "ok.go"}, {Path: bad}})
+		}},
+		{"UpsertCommitReport", func(bad string) error {
+			return st.UpsertCommitReport(ctx, &store.CommitReport{RepoID: repo.ID, CommitSHA: "c2", Branch: bad, PartCount: 1})
+		}},
+		{"ReplaceTestRun, the branch", func(bad string) error {
+			run := &store.TestRun{RepoID: repo.ID, CommitSHA: "c1", Branch: bad, Part: "default"}
+			return st.ReplaceTestRun(ctx, run, []store.TestCase{{Name: "TestA", Outcome: store.TestPassed}})
+		}},
+		{"ReplaceTestRun, a case's name", func(bad string) error {
+			run := &store.TestRun{RepoID: repo.ID, CommitSHA: "c1", Branch: "main", Part: "default"}
+			return st.ReplaceTestRun(ctx, run, []store.TestCase{{Name: "TestA", Outcome: store.TestPassed}, {Name: bad, Outcome: store.TestPassed}})
+		}},
+		{"ClaimTokenlessUpload", func(bad string) error {
+			_, err := st.ClaimTokenlessUpload(ctx, repo.ID, store.ClaimCoverage, 1, 1, bad)
+			return err
+		}},
+	}
+	for _, bad := range []string{"a\x00b", "\xff\xfe"} {
+		for _, c := range calls {
+			if err := c.call(bad); err == nil || errors.Is(err, store.ErrNotFound) {
+				t.Errorf("%s with %q: err = %v, want the call refused", c.name, bad, err)
+			}
+		}
+	}
+	// An upload's provenance is kept as JSON, and JSON has no NUL either.
+	withMeta := newUpload()
+	withMeta.Meta.CommitAuthor = "a\x00b"
+	if err := st.CreateUpload(ctx, withMeta, nil); err == nil {
+		t.Error("an upload whose provenance carries a NUL byte was kept")
+	}
+
+	// Nothing of any of it was kept, and what was there is as it was.
+	repos, err := st.ListRepos(ctx)
+	must(err)
+	if len(repos) != 1 || repos[0].DefaultBranch != "main" || len(repos[0].CarryforwardParts) != 0 || repos[0].Visibility != repo.Visibility {
+		t.Errorf("repos after the refusals: %+v", repos)
+	}
+	workspaces, err := st.ListWorkspaces(ctx)
+	must(err)
+	if len(workspaces) != 1 || workspaces[0].DefaultBranch != "main" {
+		t.Errorf("workspaces after the refusals: %+v", workspaces)
+	}
+	users, err := st.ListUsers(ctx)
+	must(err)
+	if len(users) != 1 || users[0].DisplayName != "Ada" {
+		t.Errorf("users after the refusals: %+v", users)
+	}
+	uploads, err := st.ListUploads(ctx, repo.ID, 0, 0)
+	must(err)
+	if len(uploads) != 1 || uploads[0].ID != upload.ID {
+		t.Errorf("uploads after the refusals: %+v", uploads)
+	}
+	reports, err := st.ListBranchCommitReports(ctx, repo.ID, "main", 0)
+	must(err)
+	if len(reports) != 1 || reports[0].CommitSHA != "c1" {
+		t.Errorf("commit reports after the refusals: %+v", reports)
+	}
+	if parts, err := st.CommitTestParts(ctx, repo.ID, "c1"); err != nil || len(parts) != 0 {
+		t.Errorf("test runs after the refusals: %v, %v", parts, err)
+	}
+	if won, err := st.ClaimTokenlessUpload(ctx, repo.ID, store.ClaimCoverage, 1, 1, "default"); err != nil || !won {
+		t.Errorf("a claim after the refusals: won = %v, %v", won, err)
 	}
 }

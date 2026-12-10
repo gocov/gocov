@@ -219,3 +219,28 @@ func TestWellKnownIsAPlainNotFound(t *testing.T) {
 		}
 	}
 }
+
+// A tool's arguments are JSON, which can spell a NUL byte in a string, and
+// a repo, commit or branch with one is not a name the store can be asked
+// about: the lookup used to fail there, and the tool to answer "internal
+// error". They are invalid arguments, said before anything is looked up.
+func TestMCPRefusesArgumentsThatAreNotText(t *testing.T) {
+	f := newPublicFixture(t, store.VisibilityPublic, true)
+	seedCommitReport(t, f, prReport())
+	tok := strangerToken(t, f)
+	for _, args := range []map[string]string{
+		{"forge": "bit\x00bucket", "repo": "acme/widgets"},
+		{"forge": "bitbucket", "repo": "acme/wid\x00gets"},
+		{"forge": "bitbucket", "repo": "acme/widgets", "commit": "feed\x001234"},
+		{"forge": "bitbucket", "repo": "acme/widgets", "branch": "ma\x00in"},
+		{"forge": "bitbucket", "repo": "acme/widgets", "commit": "feed1234", "pr_id": "7\x00"},
+	} {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text, isErr := callMCP(t, f, tok, string(raw)); !isErr || text != "invalid arguments: a NUL byte in a string" {
+			t.Errorf("%s: error %v, %q", raw, isErr, text)
+		}
+	}
+}

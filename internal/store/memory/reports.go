@@ -12,6 +12,9 @@ import (
 // ReportUploads mirrors postgres: the commit's own latest upload of each
 // part, then the carried ones whose part it has not uploaded itself.
 func (s *Store) ReportUploads(_ context.Context, repoID int64, commitSHA string) ([]*store.Upload, error) {
+	if err := refuse(commitSHA); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	own := s.latestUploadsPerPartLocked(repoID, commitSHA)
@@ -47,6 +50,9 @@ func (s *Store) isDefaultBranchLocked(repoID int64, branch string) bool {
 // seen before commitSHA's, and per part the first that has it, its own
 // latest upload before a carried one.
 func (s *Store) CarrySources(_ context.Context, repoID int64, branch, commitSHA string, parts []string, depth int) ([]*store.Upload, error) {
+	if err := refuse(branch, commitSHA, parts); err != nil {
+		return nil, err
+	}
 	if depth <= 0 {
 		return nil, nil // as postgres's LIMIT 0
 	}
@@ -92,6 +98,9 @@ func (s *Store) WithCommitReportTx(ctx context.Context, repoID int64, commitSHA 
 }
 
 func (s *Store) BranchBuild(_ context.Context, repoID int64, commitSHA, branch string) (int64, error) {
+	if err := refuse(commitSHA, branch); err != nil {
+		return 0, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var id int64
@@ -104,6 +113,9 @@ func (s *Store) BranchBuild(_ context.Context, repoID int64, commitSHA, branch s
 }
 
 func (s *Store) UpsertCommitReport(_ context.Context, cr *store.CommitReport) error {
+	if err := refuse(cr); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
@@ -128,6 +140,9 @@ func (s *Store) UpsertCommitReport(_ context.Context, cr *store.CommitReport) er
 }
 
 func (s *Store) CommitReport(_ context.Context, repoID int64, commitSHA string) (*store.CommitReport, error) {
+	if err := refuse(commitSHA); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cr := s.commitReportLocked(repoID, commitSHA)
@@ -144,6 +159,9 @@ func (s *Store) commitReportLocked(repoID int64, commitSHA string) *store.Commit
 }
 
 func (s *Store) LatestPassedCommitReport(_ context.Context, repoID int64, branch string, beforeID int64, excludeCommit string) (*store.CommitReport, error) {
+	if err := refuse(branch, excludeCommit); err != nil {
+		return nil, err
+	}
 	return s.latestCommitReport(repoID, branch, beforeID, excludeCommit, true, true)
 }
 
@@ -178,6 +196,9 @@ func (s *Store) latestCommitReport(repoID int64, branch string, beforeID int64, 
 }
 
 func (s *Store) ClaimPush(_ context.Context, repoID int64, commitSHA string, version int64, lease time.Duration) (store.PushClaim, time.Time, error) {
+	if err := refuse(commitSHA); err != nil {
+		return store.PushSuperseded, time.Time{}, err
+	}
 	key := commitKey(repoID, commitSHA)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,6 +214,9 @@ func (s *Store) ClaimPush(_ context.Context, repoID int64, commitSHA string, ver
 }
 
 func (s *Store) FinishPush(_ context.Context, repoID int64, commitSHA string, version int64, lease time.Time, pushed bool) (bool, error) {
+	if err := refuse(commitSHA); err != nil {
+		return false, err
+	}
 	key := commitKey(repoID, commitSHA)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -215,6 +239,9 @@ func (s *Store) FinishPush(_ context.Context, repoID int64, commitSHA string, ve
 }
 
 func (s *Store) ListBranchCommitReports(_ context.Context, repoID int64, branch string, limit int) ([]*store.CommitReport, error) {
+	if err := refuse(branch); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defaultBranch := s.isDefaultBranchLocked(repoID, branch)
