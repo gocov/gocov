@@ -142,12 +142,15 @@ func validPath(p string) bool {
 
 // addHits sums two hit counts without wrapping. A report merged from many
 // runs can carry counts near the top of the range, and a sum that wrapped
-// below zero would read as a line never hit.
+// below zero would read as a line never hit. Only two counts that are not
+// negative can wrap; a negative one, which a row stored before the parsers
+// refused them may hold, is added as it is.
 func addHits(a, b int) int {
-	if sum := a + b; sum >= a {
-		return sum
+	sum := a + b
+	if a >= 0 && b >= 0 && sum < 0 {
+		return math.MaxInt
 	}
-	return math.MaxInt
+	return sum
 }
 
 // normalizePath turns a report path into the slash-separated form the

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,6 +48,10 @@ func (GoParser) Parse(r io.Reader) (*Profile, error) {
 		}
 		blocks := files[path]
 		if blocks == nil {
+			// Checked where a path is first seen, not on each of its lines.
+			if !validPath(path) {
+				return nil, fmt.Errorf("line %d: malformed file path %q", lineNo, path)
+			}
 			blocks = map[blockKey]*Block{}
 			files[path] = blocks
 		}
@@ -70,9 +75,7 @@ func (GoParser) Parse(r io.Reader) (*Profile, error) {
 		for _, b := range blocks {
 			f.Blocks = append(f.Blocks, *b)
 		}
-		slices.SortFunc(f.Blocks, func(a, b Block) int {
-			return cmp.Or(cmp.Compare(a.StartLine, b.StartLine), cmp.Compare(a.StartCol, b.StartCol))
-		})
+		slices.SortFunc(f.Blocks, comparePos)
 		p.Files = append(p.Files, f)
 	}
 	slices.SortFunc(p.Files, func(a, b File) int { return cmp.Compare(a.Path, b.Path) })
@@ -83,7 +86,7 @@ func (GoParser) Parse(r io.Reader) (*Profile, error) {
 // The path may contain colons, so the position spec is found from the last colon.
 func parseGoLine(line string) (string, Block, error) {
 	path, rest, ok := strings.CutLast(line, ":")
-	if !ok || !validPath(path) {
+	if !ok || path == "" {
 		return "", Block{}, fmt.Errorf("malformed line %q", line)
 	}
 
@@ -128,8 +131,9 @@ func parseGoLine(line string) (string, Block, error) {
 const maxLineNumber = 5_000_000
 
 // maxBlockStmts bounds the statements one block may claim, far above any
-// real one, so that a report's totals cannot be made to overflow.
-const maxBlockStmts = 1 << 31
+// real one, so that a report's totals cannot be made to overflow. It fits
+// an int on every platform.
+const maxBlockStmts = math.MaxInt32
 
 func parsePos(s string) (line, col int, err error) {
 	l, c, ok := strings.Cut(s, ".")

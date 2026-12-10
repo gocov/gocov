@@ -14,8 +14,7 @@ import (
 //
 //	go test ./internal/junit -run '^$' -fuzz FuzzParse -fuzztime 1m -fuzzminimizetime 1x
 //
-// Keep the last flag: without it a failure found near the end of the time
-// is still being minimized when the time runs out, and the run says PASS.
+// docs/development.md says why the last flag is there.
 func FuzzParse(f *testing.F) {
 	for _, seed := range []string{
 		`<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="pkg"><testcase classname="pkg" name="TestA" time="0.5"/><testcase name="TestB"><failure message="boom">trace</failure></testcase><testcase name="TestC"><skipped/></testcase></testsuite></testsuites>`,
@@ -25,9 +24,7 @@ func FuzzParse(f *testing.F) {
 		`<?xml version="1.0" encoding="US-ASCII"?><testsuite name="s"><testcase name="a" time="-1"/><testcase name="b" time="1e400"/><testcase name="c" time="NaN"/></testsuite>`,
 		`<coverage line-rate="0.5"><packages/></coverage>`,
 		`<?xml version="1.0"?>`,
-		// A failure text the limit cuts inside a two-byte character, which
-		// the fuzzer found.
-		`<testsuite><testcase name="a"><failure>` + strings.Repeat("a", maxMessageBytes-1) + `é</failure></testcase></testsuite>`,
+		failureCutInsideACharacter, // which the fuzzer found
 	} {
 		f.Add([]byte(seed))
 	}
@@ -48,9 +45,9 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("%d cases, past the limit of %d", len(cases), limit)
 		}
 		for _, c := range cases {
-			for what, s := range map[string]string{"suite": c.Suite, "name": c.Name, "message": c.Message} {
+			for _, s := range []string{c.Suite, c.Name, c.Message} {
 				if !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
-					t.Fatalf("%s %q is not text a database can store", what, s)
+					t.Fatalf("%q is not text a database can store", s)
 				}
 			}
 			switch {

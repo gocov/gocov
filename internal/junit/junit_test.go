@@ -203,9 +203,11 @@ func TestParseKeepsTheStartOfALongFailureText(t *testing.T) {
 
 // The limit is in bytes, and a cut inside a character would leave bytes
 // that are not text: a database refuses them, and the upload with them.
+var failureCutInsideACharacter = `<testsuite><testcase name="a"><failure>` +
+	strings.Repeat("x", maxMessageBytes-1) + `é and the rest</failure></testcase></testsuite>`
+
 func TestParseCutsALongFailureTextBetweenCharacters(t *testing.T) {
-	trace := strings.Repeat("x", maxMessageBytes-1) + "é and the rest"
-	got, err := Parse([]byte(`<testsuite><testcase name="a"><failure>`+trace+`</failure></testcase></testsuite>`), 1)
+	got, err := Parse([]byte(failureCutInsideACharacter), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
