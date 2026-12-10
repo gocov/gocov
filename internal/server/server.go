@@ -379,10 +379,23 @@ func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
+// httpError answers with a JSON error message. A string among args is the
+// request's more often than not — a field, a slug, a field's name — and as
+// long as its sender chose, so each is held to what text.Excerpt repeats
+// before it is formatted: no answer grows with a string it is given, and
+// no call has to see to it. An error among them is its maker's to bound,
+// through text.Quote and text.DecodeError where it repeats what it refuses.
 func httpError(w http.ResponseWriter, code int, format string, args ...any) {
+	held := make([]any, len(args))
+	for i, arg := range args {
+		if s, ok := arg.(string); ok {
+			arg = text.Excerpt(s)
+		}
+		held[i] = arg
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf(format, args...)})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf(format, held...)})
 }
 
 func (s *Server) internalError(w http.ResponseWriter, msg string, err error) {

@@ -25,3 +25,16 @@ func TestNormalizePart(t *testing.T) {
 		}
 	}
 }
+
+// A part is the sender's, a megabyte of it: the refusal says how the name
+// starts, and is no longer for it.
+func TestNormalizePartRefusalDoesNotGrowWithThePart(t *testing.T) {
+	_, err := NormalizePart(strings.Repeat("A", 1<<20))
+	want := `invalid part "` + strings.Repeat("a", 64) + `"…: want up to 64 alphanumeric`
+	if err == nil || !strings.HasPrefix(err.Error(), want) || len(err.Error()) > 256 {
+		t.Errorf("err = %.200v, want one of at most 256 bytes starting %s", err, want)
+	}
+	if _, err := NormalizePart("has space"); err == nil || !strings.HasPrefix(err.Error(), `invalid part "has space": want`) {
+		t.Errorf("err = %v, want the part quoted whole", err)
+	}
+}

@@ -30,6 +30,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gocov/gocov/internal/text"
 )
 
 // The verification verdicts a caller distinguishes to answer with the right
@@ -203,7 +205,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Token, error) {
 	// RS256 is what all three forge issuers mint; refusing everything else
 	// keeps "alg" from being an attacker's choice (e.g. a downgrade).
 	if hdr.Alg != "RS256" {
-		return nil, fmt.Errorf("%w: unsupported signing algorithm %q", ErrInvalidToken, hdr.Alg)
+		return nil, fmt.Errorf("%w: unsupported signing algorithm %s", ErrInvalidToken, text.Quote(hdr.Alg))
 	}
 
 	var claims struct {
@@ -327,7 +329,7 @@ func (v *Verifier) publicKey(ctx context.Context, issuer, kid string) (*rsa.Publ
 	} else if fresh {
 		// The set was fetched within the throttle window and still lacks this
 		// kid — treat it as a bad token rather than re-fetching on demand.
-		return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalidToken, kid)
+		return nil, fmt.Errorf("%w: unknown key id %s", ErrInvalidToken, text.Quote(kid))
 	}
 
 	set, err := v.fetchKeys(ctx, issuer)
@@ -341,7 +343,7 @@ func (v *Verifier) publicKey(ctx context.Context, issuer, kid string) (*rsa.Publ
 	if key := set.byKID[kid]; key != nil {
 		return key, nil
 	}
-	return nil, fmt.Errorf("%w: unknown key id %q", ErrInvalidToken, kid)
+	return nil, fmt.Errorf("%w: unknown key id %s", ErrInvalidToken, text.Quote(kid))
 }
 
 // cached returns the cached key for the kid, and whether the cached set is

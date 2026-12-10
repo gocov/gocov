@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -195,6 +196,28 @@ func TestVerifyRejections(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// A token's header is its sender's, a megabyte of it where the form that
+// carries the token allows one. The refusal is answered to the sender: it
+// says how the algorithm or the key id starts, and is no longer for it.
+func TestVerifyRefusalDoesNotGrowWithTheToken(t *testing.T) {
+	is := newIssuer(t)
+	v := newVerifier(is, "https://gocov.example")
+	long := strings.Repeat("a", 1<<20)
+	start := `"` + strings.Repeat("a", 64) + `"…`
+	for want, tok := range map[string]string{
+		"oidc: invalid token: unsupported signing algorithm " + start: is.mint(t, is.kid, long, is.goodClaims("https://gocov.example")),
+		"oidc: invalid token: unknown key id " + start:                is.mint(t, long, "RS256", is.goodClaims("https://gocov.example")),
+	} {
+		// Twice: an unknown key id is answered from the fetched set, and
+		// then from the cached one.
+		for range 2 {
+			if _, err := v.Verify(t.Context(), tok); !errors.Is(err, ErrInvalidToken) || err.Error() != want {
+				t.Errorf("err = %.200v, want %s", err, want)
+			}
+		}
 	}
 }
 

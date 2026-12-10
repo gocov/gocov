@@ -208,3 +208,38 @@ func TestTestResultsPartsCap(t *testing.T) {
 		t.Errorf("another commit: status = %d, body = %s", rec.Code, rec.Body)
 	}
 }
+
+// A megabyte where the decoder repeats a report — the name of an element
+// or an entity, the version or the encoding it declares — or in the name
+// of a report that is refused, is answered in a body and logged in a line
+// no longer than a short one gets. Both carried the megabyte, and the
+// encoding twice: the reader passed the decoder's message on whole, and
+// the file's name was the client's.
+func TestTestResultsAnswersDoNotGrowWithTheReport(t *testing.T) {
+	long := strings.Repeat("a", 1<<20)
+	cut := strings.Repeat("a", maxFileNameLen)
+	for _, lr := range []longRequest{
+		{name: "an element's name", files: []postedFile{report("<testsuites><" + long + "></testsuites>")},
+			msg: "junit.xml: invalid JUnit XML: XML syntax error on line 1: element "},
+		{name: "an entity's name", files: []postedFile{report(`<testsuites a="&` + long + `;"/>`)},
+			msg: "junit.xml: invalid JUnit XML: XML syntax error on line 1: invalid character entity "},
+		{name: "the version", files: []postedFile{report(`<?xml version="` + long + `"?><testsuites/>`)},
+			msg: "junit.xml: invalid JUnit XML: xml: unsupported version "},
+		{name: "the encoding", files: []postedFile{report(`<?xml version="1.0" encoding="` + long + `"?><testsuites/>`)},
+			msg: "junit.xml: invalid JUnit XML: xml: opening charset "},
+		{name: "the name of a report that is not JUnit", files: []postedFile{{"reports", long, `<coverage line-rate="1"/>`}},
+			msg: cut + ": not a JUnit XML report"},
+		{name: "the name of a report that is not well-formed", files: []postedFile{{"reports", long, `<testsuite><testcase>`}},
+			msg: cut + ": invalid JUnit XML: XML syntax error"},
+		{name: "the name of a report and what it says", files: []postedFile{{"reports", long, "<testsuites></" + long + ">"}},
+			msg: cut + ": invalid JUnit XML: XML syntax error on line 1: element "},
+	} {
+		t.Run(lr.name, func(t *testing.T) {
+			lr.code = http.StatusUnprocessableEntity
+			// The refusal is logged as it is answered.
+			if log := lr.check(t, "/api/v1/test-results", postedFile{}); !strings.Contains(log, "test results failed") || !strings.Contains(log, lr.msg) {
+				t.Errorf("log = %.300s, want the refusal in it", log)
+			}
+		})
+	}
+}

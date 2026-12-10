@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/gocov/gocov/internal/text"
 )
 
 // DefaultPart is the part an upload that names none belongs to: a commit
@@ -27,7 +29,7 @@ func NormalizePart(raw string) (string, error) {
 		return DefaultPart, nil
 	}
 	if !partRe.MatchString(part) {
-		return "", fmt.Errorf("invalid part %q: want up to 64 alphanumeric, dot, dash or underscore characters starting with a letter or digit", part)
+		return "", fmt.Errorf("invalid part %s: want up to 64 alphanumeric, dot, dash or underscore characters starting with a letter or digit", text.Quote(part))
 	}
 	return part, nil
 }

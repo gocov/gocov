@@ -43,7 +43,8 @@ var ErrTooManyTestCases = junit.ErrTooManyCases
 // TestReportError is a report the upload could not take: not JUnit XML,
 // not well-formed, or over MaxTestCases. Err says which (junit.ErrNotJUnit,
 // ErrTooManyTestCases, a syntax error); the transport answers it as the
-// uploader's fault.
+// uploader's fault. It is answered and logged whole, and is as long as
+// its two halves: the reader bounds its error, and the transport the name.
 type TestReportError struct {
 	File string
 	Err  error
@@ -54,7 +55,9 @@ func (e *TestReportError) Unwrap() error { return e.Err }
 
 // TestReport is one uploaded test report file.
 type TestReport struct {
-	Name string // as the client named it, for error messages
+	// Name is the file's name, for error messages and the log. The client
+	// chose it, so the transport cuts it to a length before it gets here.
+	Name string
 	Data []byte
 }
 

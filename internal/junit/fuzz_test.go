@@ -2,6 +2,7 @@ package junit
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/gocov/gocov/internal/text"
@@ -9,8 +10,9 @@ import (
 
 // A test report is whatever a CI job posts. FuzzParse holds Parse to what
 // it promises for any bytes: it does not panic, it leaves its input alone,
-// it stops at the limit it was given, and every case it returns is one the
-// pipeline can store.
+// it stops at the limit it was given, every case it returns is one the
+// pipeline can store, and a report it refuses is refused in an error of at
+// most maxErrorLen bytes, however much of the report there is to repeat.
 //
 //	go test ./internal/junit -run '^$' -fuzz FuzzParse -fuzztime 1m -fuzzminimizetime 1x
 //
@@ -28,6 +30,11 @@ func FuzzParse(f *testing.F) {
 	} {
 		f.Add([]byte(seed))
 	}
+	// Text as long as the longest error, where an error repeats it: whole,
+	// it would make the error longer than that.
+	for _, tc := range longTextReports {
+		f.Add([]byte(tc.report(strings.Repeat("a", maxErrorLen))))
+	}
 	const limit = 8
 	f.Fuzz(func(t *testing.T, data []byte) {
 		before := bytes.Clone(data)
@@ -37,7 +44,10 @@ func FuzzParse(f *testing.F) {
 		}
 		if err != nil {
 			if cases != nil {
-				t.Fatalf("cases came back with the error %v", err)
+				t.Fatalf("cases came back with the error %.200v", err)
+			}
+			if n := len(err.Error()); n > maxErrorLen {
+				t.Fatalf("an error of %d bytes, where the longest is %d: %.200v", n, maxErrorLen, err)
 			}
 			return
 		}

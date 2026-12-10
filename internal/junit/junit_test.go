@@ -1,11 +1,14 @@
 package junit
 
 import (
+	"encoding/xml"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gocov/gocov/internal/text"
 )
 
 func TestParse(t *testing.T) {
@@ -233,5 +236,74 @@ func TestSanitizeLeavesACleanReportUncopied(t *testing.T) {
 	in := []byte(`<testsuite><testcase name="a" time="1"><failure message="x&#xA;&#34;y&#39;é"/></testcase></testsuite>`)
 	if out := sanitize(in); &out[0] != &in[0] {
 		t.Error("sanitize copied a report that needed no change")
+	}
+}
+
+// maxErrorLen is the size no error of Parse passes, whatever the report
+// says. Only the decoder's message repeats the report, and it is passed on
+// whole while it is no longer than text.MaxWhole.
+const maxErrorLen = len("invalid JUnit XML: ") + text.MaxWhole
+
+// longTextReports are reports the decoder refuses in a message that
+// repeats them — the name of an element, an entity or a namespace, the
+// version or the encoding a report declares — one for each such message,
+// with long standing where that text is, at whatever length the test asks
+// for. wantErr is in the error each gets, so that a report keeps reaching
+// the message it was written for. Nothing else holds a new error to the
+// bound: one that repeats the report needs its report here.
+var longTextReports = []struct {
+	wantErr string
+	report  func(long string) string
+}{
+	{"element <", func(long string) string { return "<testsuites><" + long + "></testsuites>" }},
+	{"element <testsuites> closed by </", func(long string) string { return "<testsuites></" + long + ">" }},
+	{"element <a", func(long string) string { return "<testsuites><a" + long + "></b" + long + "></testsuites>" }},
+	{"unexpected end element </", func(long string) string { return "<testsuites/></" + long + ">" }},
+	{"invalid characters between </", func(long string) string { return "<testsuites></" + long + " x>" }},
+	{"element <a> in space ", func(long string) string { return "<testsuites><" + long + ":a></a></testsuites>" }},
+	{"invalid character entity &", func(long string) string { return `<testsuites a="&` + long + `;"/>` }},
+	{"invalid XML name: -", func(long string) string { return "<testsuites><-" + long + "/></testsuites>" }},
+	{"xml: unsupported version", func(long string) string { return `<?xml version="` + long + `"?><testsuites/>` }},
+	// The label comes back twice: in the decoder's words, and in the
+	// charset reader's that they wrap.
+	{"xml: opening charset", func(long string) string { return `<?xml version="1.0" encoding="` + long + `"?><testsuites/>` }},
+}
+
+// The error for a megabyte of one name says what is wrong and how the name
+// starts, and is no longer than the error for a short one can be.
+func TestParseErrorsDoNotGrowWithTheReport(t *testing.T) {
+	long := strings.Repeat("a", 1<<20)
+	for _, tc := range longTextReports {
+		_, err := Parse([]byte(tc.report(long)), 10)
+		switch {
+		case err == nil || !strings.Contains(err.Error(), "invalid JUnit XML: ") || !strings.Contains(err.Error(), tc.wantErr):
+			t.Errorf("%s: err = %.200v, want invalid JUnit XML mentioning it", tc.wantErr, err)
+		case len(err.Error()) > maxErrorLen:
+			t.Errorf("%s: an error of %d bytes, where the longest is %d: %.200v", tc.wantErr, len(err.Error()), maxErrorLen, err)
+		}
+		// The same report with a name of ordinary length is refused in the
+		// decoder's own words, whole.
+		short, err := Parse([]byte(tc.report("b")), 10)
+		if short != nil || err == nil || !strings.Contains(err.Error(), tc.wantErr) || strings.Contains(err.Error(), "…") {
+			t.Errorf("%s, with a short name: err = %v, want it whole", tc.wantErr, err)
+		}
+	}
+
+	// An error that is not cut is still the decoder's, for whoever asks;
+	// and the longest name the decoder's message is passed on whole with
+	// is not cut.
+	_, err := Parse([]byte("<testsuites><a></testsuites>"), 10)
+	if _, ok := errors.AsType[*xml.SyntaxError](err); !ok {
+		t.Errorf("err = %v, want it to wrap the decoder's syntax error", err)
+	}
+	const around = len("XML syntax error on line 1: element <> closed by </testsuites>")
+	name := strings.Repeat("a", text.MaxWhole-around)
+	if _, err := Parse([]byte("<testsuites><"+name+"></testsuites>"), 10); err == nil || !strings.Contains(err.Error(), "<"+name+">") || len(err.Error()) != maxErrorLen {
+		t.Errorf("a name the message is whole with: err = %.200v (%d bytes), want the name in an error of %d bytes", err, len(err.Error()), maxErrorLen)
+	}
+	// The encoding a report may not declare is named in quotes, by the
+	// reader that refuses it too.
+	if _, err := charsetReader(long, nil); err == nil || len(err.Error()) > maxErrorLen || !strings.Contains(err.Error(), `unsupported encoding "aaa`) {
+		t.Errorf("charsetReader: err = %.200v, want the label's start, quoted", err)
 	}
 }

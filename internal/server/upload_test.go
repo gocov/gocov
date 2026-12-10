@@ -3,9 +3,12 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +16,7 @@ import (
 	"net/url"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +24,7 @@ import (
 
 	"github.com/gocov/gocov/internal/profile"
 	"github.com/gocov/gocov/internal/store"
+	"github.com/gocov/gocov/internal/text"
 )
 
 func TestUploadHappyPath(t *testing.T) {
@@ -757,7 +762,7 @@ func TestBuildUploadMeta(t *testing.T) {
 		"commit_message": {"Fix the thing\n\nlong body dropped"},
 		"commit_author":  {"  Ada  "},
 	}
-	m := buildUploadMeta(r, []string{"ci/tmp/coverage.out"}, 2048, 1500*time.Millisecond)
+	m := buildUploadMeta(r, []string{"coverage.out"}, 2048, 1500*time.Millisecond)
 	if m.ProfileName != "coverage.out" || m.ProfileBytes != 2048 || m.ProcessMillis != 1500 {
 		t.Errorf("server-measured fields wrong: %+v", m)
 	}
@@ -1485,5 +1490,284 @@ func TestClipMakesText(t *testing.T) {
 		if got := clip(tc.in, tc.n); got != tc.want {
 			t.Errorf("clip(%q, %d) = %q, want %q", tc.in, tc.n, got, tc.want)
 		}
+	}
+}
+
+// A posted file is named by the last element of the name its client gave
+// it, made text of, and by no more of that than a file system lets a name
+// be: the name is shown, logged and archived, and the client chose it.
+func TestFileName(t *testing.T) {
+	const fffd = string(utf8.RuneError)
+	for _, tc := range []struct{ in, want string }{
+		{"coverage.out", "coverage.out"},
+		{"ci/tmp/coverage.out", "coverage.out"},
+		{`C:\work\coverage.out`, "coverage.out"},
+		{"  spaced.out ", "spaced.out"},
+		{"c\x00v\xff.out", "c" + fffd + "v" + fffd + ".out"},
+		{"sub/..", ".."},
+		{"", ""},
+		{strings.Repeat("é", maxFileNameLen), strings.Repeat("é", maxFileNameLen)},
+		{strings.Repeat("é", maxFileNameLen) + ".xml", strings.Repeat("é", maxFileNameLen)},
+		{"dir/" + strings.Repeat("a", 1<<20), strings.Repeat("a", maxFileNameLen)},
+	} {
+		if got := fileName(&multipart.FileHeader{Filename: tc.in}); got != tc.want {
+			t.Errorf("fileName(%.40q) = %.40q (%d bytes), want %.40q", tc.in, got, len(got), tc.want)
+		}
+	}
+}
+
+// maxAnswerLen is the size no answer of the upload endpoints passes, and
+// maxLogLen the size of what one request to them has the log take,
+// whatever the request says. The longest answer there is repeats two
+// stretches of a report, each as long as a path may be, quoted and then
+// escaped again as JSON, after the name of the file they are in
+// (TestUploadAnswersKeepWhatIsShortWhole).
+const (
+	maxAnswerLen = 16 << 10
+	maxLogLen    = 16 << 10
+)
+
+// logTo has the fixture's server and its pipeline log to a buffer, which
+// it returns.
+func logTo(f *fixture) *bytes.Buffer {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, nil))
+	f.srv.log, f.srv.pipeline.Log = log, log
+	return &buf
+}
+
+// longRequest is a request to an upload endpoint with long text somewhere
+// in it, and the answer it is to get: the status, and what the answer
+// says, so that a request keeps reaching the place it was written for.
+type longRequest struct {
+	name string
+	// cred is whose request it is: a repo's token (the default), a
+	// workspace's ("workspace"), a fork's pull request with no token
+	// ("tokenless") or a CI job's identity token ("oidc").
+	cred   string
+	fields map[string]string // on top of the fields the credential needs
+	files  []postedFile      // nil: the endpoint's own file, well-formed,
+	named  string            // and under this name, when there is one
+	raw    string            // a body written by hand, in place of the form
+	code   int
+	msg    string
+}
+
+// post sends the request to the endpoint at path, whose own file is good,
+// and returns the answer and what was logged for it.
+func (lr longRequest) post(t *testing.T, path string, good postedFile) (*httptest.ResponseRecorder, *bytes.Buffer) {
+	t.Helper()
+	var (
+		f      *fixture
+		token  string
+		fields = map[string]string{"commit": "abc123"}
+	)
+	switch lr.cred {
+	case "":
+		f, token = newFixture(t, nil), "secret-token"
+	case "workspace":
+		f, token = newFixture(t, map[string]string{}), "ws-secret"
+		fields["repo"] = "acme/widgets"
+	case "tokenless":
+		f, _, _ = newTokenlessFixture(t)
+		fields = tokenlessFields()
+	case "oidc":
+		var is *oidcIssuer
+		f, is = newOIDCFixture(t)
+		fields["repo"], fields["oidc_token"] = "acme/widgets", is.mint(t, githubClaims("https://gocov.example"))
+	default:
+		t.Fatalf("no credential %q", lr.cred)
+	}
+	maps.Copy(fields, lr.fields)
+	log := logTo(f)
+	if lr.raw != "" {
+		return postMultipart(f, path, token, bytes.NewBufferString(lr.raw), "multipart/form-data; boundary=B"), log
+	}
+	files := lr.files
+	if files == nil {
+		if lr.named != "" {
+			good.name = lr.named
+		}
+		files = []postedFile{good}
+	}
+	body, contentType := multipartFiles(t, fields, files...)
+	return postMultipart(f, path, token, body, contentType), log
+}
+
+// check sends the request and holds its answer to the status and the
+// words it is to have, and the answer and the log to their sizes. It
+// returns what was logged.
+func (lr longRequest) check(t *testing.T, path string, good postedFile) string {
+	t.Helper()
+	rec, log := lr.post(t, path, good)
+	if rec.Code != lr.code || !strings.Contains(rec.Body.String(), lr.msg) {
+		t.Errorf("status = %d, body = %.300s; want %d mentioning %q", rec.Code, rec.Body, lr.code, lr.msg)
+	}
+	if n := rec.Body.Len(); n > maxAnswerLen {
+		t.Errorf("an answer of %d bytes, where the longest is %d: %.300s", n, maxAnswerLen, rec.Body)
+	}
+	if n := log.Len(); n > maxLogLen {
+		t.Errorf("%d bytes logged, where the most is %d: %.300s", n, maxLogLen, log)
+	}
+	return log.String()
+}
+
+// unsignedOIDCToken is an identity token whose header names the signing
+// algorithm and the key as given. Its claims are a GitHub Actions job's,
+// and nothing signed it: it is refused for its header before that matters.
+func unsignedOIDCToken(t *testing.T, alg, kid string) string {
+	t.Helper()
+	seg := func(v any) string {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.RawURLEncoding.EncodeToString(b)
+	}
+	return seg(map[string]string{"alg": alg, "kid": kid}) + "." + seg(githubClaims("https://gocov.example")) + "." + seg("unsigned")
+}
+
+// uploadLongRequests are requests either upload endpoint answers alike,
+// with long standing wherever a request names or describes something: in
+// a field, a field's name, a file's name, a token's header, and in the
+// form itself, where it is no form. Each is one place an answer or the log
+// repeated the request from, or one that is to stay as short as it is.
+func uploadLongRequests(t *testing.T, long string) []longRequest {
+	t.Helper()
+	created, bad := http.StatusCreated, http.StatusBadRequest
+	malformedHeader := "--B\r\n" + long + "\r\n\r\nx\r\n--B--\r\n"
+	return []longRequest{
+		{name: "the repo, to a repo's token", fields: map[string]string{"repo": long}, code: http.StatusForbidden, msg: `token is for repo \"acme/widgets\", not \"aaa`},
+		{name: "the repo, to a workspace's token", cred: "workspace", fields: map[string]string{"repo": long}, code: http.StatusForbidden, msg: `token is for workspace \"acme\", not \"aaa`},
+		{name: "the repo's name under the workspace", cred: "workspace", fields: map[string]string{"repo": "acme/" + long}, code: bad, msg: `invalid repo name \"acme/aaa`},
+		{name: "the repo, with no token", cred: "tokenless", fields: map[string]string{"repo": long}, code: http.StatusNotFound, msg: "is not tracked on this server"},
+		{name: "the repo, beside an identity token", cred: "oidc", fields: map[string]string{"repo": long}, code: http.StatusForbidden, msg: "oidc_repo_mismatch"},
+		{name: "an identity token's algorithm", cred: "oidc", fields: map[string]string{"oidc_token": unsignedOIDCToken(t, long, "k")}, code: http.StatusUnauthorized, msg: `unsupported signing algorithm \"aaa`},
+		{name: "an identity token's key", cred: "oidc", fields: map[string]string{"oidc_token": unsignedOIDCToken(t, "RS256", long)}, code: http.StatusUnauthorized, msg: `unknown key id \"aaa`},
+		{name: "an identity token", cred: "oidc", fields: map[string]string{"oidc_token": long}, code: http.StatusUnauthorized, msg: "oidc_invalid_token"},
+		{name: "the commit", fields: map[string]string{"commit": long}, code: bad, msg: `invalid commit \"aaa`},
+		{name: "the branch", fields: map[string]string{"branch": long}, code: bad, msg: "invalid branch: want at most"},
+		{name: "the pull request", fields: map[string]string{"pr_id": long}, code: bad, msg: "invalid pr_id: want at most"},
+		{name: "the part", fields: map[string]string{"part": long}, code: bad, msg: `invalid part \"aaa`},
+		{name: "the part, with no token", cred: "tokenless", fields: map[string]string{"part": long}, code: bad, msg: `invalid part \"aaa`},
+		{name: "the fork, with no token", cred: "tokenless", fields: map[string]string{"head_repo": long}, code: created},
+		{name: "the name of a field that is not text", fields: map[string]string{long: "x\x00"}, code: bad, msg: `invalid field \"aaa`},
+		{name: "the name of a field nothing reads", fields: map[string]string{long: "x"}, code: created},
+		{name: "what is only shown", fields: map[string]string{"uploader": long, "commit_message": long, "commit_author": long, "ci_run_url": long}, code: created},
+		{name: "the name of the file", named: long, code: created},
+		{name: "the name of the file's field", files: []postedFile{{long, "f.txt", "x"}}, code: bad, msg: "missing file field: "},
+		{name: "a line that is no header", raw: malformedHeader, code: bad, msg: "invalid multipart form: malformed MIME header"},
+		{name: "a line that is no header, with no token", cred: "tokenless", raw: malformedHeader, code: bad, msg: "invalid multipart form: malformed MIME header"},
+	}
+}
+
+// A megabyte where a request names or describes something is answered as
+// the refusal or the upload it is, in an answer and a log line no longer
+// than a short request gets. The answers used to repeat the megabyte, and
+// some of them twice: a field or its name, a file's name, the line a
+// multipart form could not be read past, before the request was known to
+// be anyone's.
+func TestUploadAnswersDoNotGrowWithTheRequest(t *testing.T) {
+	long := strings.Repeat("a", 1<<20)
+	type endpoint struct {
+		name, path string
+		good       postedFile // a file it takes
+	}
+	coverage := endpoint{"coverage", "/api/v1/upload", postedFile{"profile", "coverage.out", testProfile}}
+	for _, ep := range []endpoint{coverage, {"test results", "/api/v1/test-results", report(junitReport)}} {
+		for _, lr := range uploadLongRequests(t, long) {
+			t.Run(ep.name+"/"+lr.name, func(t *testing.T) { lr.check(t, ep.path, ep.good) })
+		}
+	}
+
+	// What only a coverage upload has: a format, a path prefix, patterns,
+	// and several files, which are named when one of them is refused.
+	two := func(first, second string) []postedFile {
+		return []postedFile{{"profiles", long, first}, {"profiles", long + ".2", second}}
+	}
+	for _, lr := range []longRequest{
+		{name: "the format", fields: map[string]string{"format": long}, code: http.StatusBadRequest, msg: `unsupported format \"aaa`},
+		{name: "the path prefix", fields: map[string]string{"path_prefix": long}, code: http.StatusBadRequest, msg: "invalid path_prefix: want at most"},
+		{name: "an ignore pattern", fields: map[string]string{"ignore": long}, code: http.StatusBadRequest, msg: "ignore pattern"},
+		// Just under the longest line the Go parser reads.
+		{name: "a line of the report", files: []postedFile{{"profile", "coverage.out", "mode: set\n" + long[:1_000_000] + "\n"}}, code: http.StatusUnprocessableEntity, msg: "parsing go profile: line 2: malformed line"},
+		{name: "the name of a file that does not parse", files: two(profileA, "mode: set\nnonsense\n"), code: http.StatusUnprocessableEntity, msg: "parsing go profile aaa"},
+		{name: "the names of files of two formats", files: two(profileA, lcovA), code: http.StatusBadRequest, msg: "the files of one upload must share a format, and aaa"},
+		// These were a 500: the archive of an upload's files takes no name
+		// past 65535 bytes.
+		{name: "the names of two files", files: two(profileA, profileB), code: http.StatusCreated},
+	} {
+		t.Run("coverage/"+lr.name, func(t *testing.T) { lr.check(t, coverage.path, coverage.good) })
+	}
+}
+
+// What is no longer than a name can be is still repeated whole, and the
+// longest answers there are fit maxAnswerLen.
+func TestUploadAnswersKeepWhatIsShortWhole(t *testing.T) {
+	errorOf := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rec.Body.Len() > maxAnswerLen {
+			t.Errorf("an answer of %d bytes, where the longest is %d", rec.Body.Len(), maxAnswerLen)
+		}
+		return decodeJSON[map[string]string](t, rec)["error"]
+	}
+
+	// A field: whole at the length a name may have, and only its start a
+	// byte past it. Quotes take the most room, quoted and escaped again.
+	whole := strings.Repeat(`"`, text.MaxWhole)
+	rec := doUpload(t, newFixture(t, nil), "secret-token", map[string]string{"commit": "c1", "repo": whole}, testProfile)
+	if got, want := errorOf(rec), fmt.Sprintf("token is for repo %q, not %q", "acme/widgets", whole); got != want {
+		t.Errorf("a repo of %d bytes: %.80s, want it whole", len(whole), got)
+	}
+	rec = doUpload(t, newFixture(t, nil), "secret-token", map[string]string{"commit": "c1", "repo": whole + `"`}, testProfile)
+	if got, want := errorOf(rec), fmt.Sprintf("token is for repo %q, not %q", "acme/widgets", strings.Repeat(`"`, 64)+"…"); got != want {
+		t.Errorf("a repo a byte longer: %.80s, want %.80s", got, want)
+	}
+
+	// A file's name: whole at the length a file system lets one be, and
+	// cut to it a character past.
+	name := strings.Repeat("é", maxFileNameLen-len(".xml")) + ".xml"
+	for posted, want := range map[string]string{name: name, "é" + name: "é" + strings.TrimSuffix(name, "l")} {
+		rec := postTestResults(t, newFixture(t, nil), "secret-token", map[string]string{"commit": "c1"}, postedFile{"reports", posted, `<coverage/>`})
+		if got := errorOf(rec); got != want+": not a JUnit XML report: the root element must be <testsuites> or <testsuite>" {
+			t.Errorf("a file name of %d characters: %.80s…, want it under its first %d", utf8.RuneCountInString(posted), got, maxFileNameLen)
+		}
+	}
+
+	// The longest answer: SimpleCov's error for a file names its suite too,
+	// both whole at a path's length and of nothing but characters that take
+	// the most room, under a file name that is as long as one gets.
+	worst := strings.Repeat(`\u0001`, profile.MaxPathLen)
+	rec = doUploadFiles(t, newFixture(t, nil), "secret-token", map[string]string{"commit": "c1", "format": "simplecov"},
+		postedFile{"profiles", "a.json", `{"RSpec":{"coverage":{"a.rb":{"lines":[1,0]}}}}`},
+		postedFile{"profiles", strings.Repeat("<", maxFileNameLen), `{"` + worst + `":{"coverage":{"` + worst + `":"x"}}}`})
+	stretch := strconv.Quote(strings.Repeat("\x01", profile.MaxPathLen))
+	if got := errorOf(rec); rec.Code != http.StatusUnprocessableEntity || strings.Count(got, stretch) != 2 || !strings.Contains(got, strings.Repeat("<", maxFileNameLen)+": ") {
+		t.Errorf("status = %d, error = %.120s…; want 422 with the file's name, the suite and the path whole", rec.Code, got)
+	}
+	if rec.Body.Len() < maxAnswerLen/2 {
+		t.Errorf("the longest answer is %d bytes: maxAnswerLen (%d) is no longer the size to hold answers to", rec.Body.Len(), maxAnswerLen)
+	}
+}
+
+// The files of one upload are archived under their names, and an archive
+// takes no name past 65535 bytes: two files with longer ones were a 500.
+// They are archived under the names the server uses for them.
+func TestUploadSeveralFilesOfLongNames(t *testing.T) {
+	f := newFixture(t, nil)
+	rec := doUploadFiles(t, f, "secret-token", map[string]string{"commit": "c1"},
+		postedFile{"profiles", strings.Repeat("a", 70_000), profileA}, postedFile{"profiles", strings.Repeat("b", 70_000), profileB})
+	wantStatus(t, rec, "an upload of two files with names of 70000 bytes", http.StatusCreated)
+	u, err := f.store.Upload(t.Context(), decodeJSON[uploadResponse](t, rec).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := f.blobs.Get(t.Context(), u.RawBlobKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{strings.Repeat("a", maxFileNameLen): profileA, strings.Repeat("b", maxFileNameLen): profileB}
+	if entries := zipEntries(t, raw); !maps.Equal(entries, want) {
+		t.Errorf("archive holds %d entries, want the two files under the first %d characters of their names", len(entries), maxFileNameLen)
 	}
 }
