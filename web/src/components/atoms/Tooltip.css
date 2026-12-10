@@ -1,5 +1,11 @@
 .Tooltip { position: relative; display: inline-flex; }
-.Tooltip__anchor { display: inline-flex; align-items: center; }
+/* A button for its role and its focus, not its looks: what it wraps shows as
+   it would outside one. */
+.Tooltip__anchor {
+  display: inline-flex; align-items: center;
+  margin: 0; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit;
+}
 .Tooltip__bubble {
   position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
   z-index: 2; max-width: 220px; width: max-content;

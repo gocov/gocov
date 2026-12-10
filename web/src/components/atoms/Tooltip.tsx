@@ -2,17 +2,19 @@ import { useId, type ReactNode } from "react";
 import "./Tooltip.css";
 
 /**
- * A short hint on hover or keyboard focus. It wraps non-interactive content —
- * the anchor takes the focus so a keyboard reaches the hint too.
+ * A short hint on hover or keyboard focus. It wraps non-interactive content
+ * in a button: the focus stop that brings a keyboard to the hint then has a
+ * role, and takes its name from the content — an icon on its own needs a
+ * `label`. Never wrap a link or a control: it is a focus stop already, and a
+ * button cannot contain one.
  */
 export function Tooltip({ text, children }: { text: string; children: ReactNode }) {
   const id = useId();
   return (
     <span className="Tooltip">
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focus is how a keyboard reaches the hint */}
-      <span className="Tooltip__anchor" tabIndex={0} aria-describedby={id}>
+      <button type="button" className="Tooltip__anchor" aria-describedby={id}>
         {children}
-      </span>
+      </button>
       <span className="Tooltip__bubble" role="tooltip" id={id}>
         {text}
       </span>
