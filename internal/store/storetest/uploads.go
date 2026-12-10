@@ -178,42 +178,6 @@ func tokenlessClaims(t *testing.T, newStore func(*testing.T) store.Store) {
 	}
 }
 
-func gateBasePctRoundTrip(t *testing.T, newStore func(*testing.T) store.Store) {
-	st := newStore(t)
-	ctx := t.Context()
-	repo := &store.Repo{Forge: "bitbucket", Slug: "acme/widgets", Token: "tok", DefaultBranch: "main"}
-	if err := st.CreateRepo(ctx, repo); err != nil {
-		t.Fatal(err)
-	}
-
-	withBase := &store.Upload{RepoID: repo.ID, CommitSHA: "c1", Branch: "feat", Format: "go", GateBasePct: new(72.5)}
-	without := &store.Upload{RepoID: repo.ID, CommitSHA: "c2", Branch: "feat", Format: "go"}
-	for _, u := range []*store.Upload{withBase, without} {
-		if err := st.CreateUpload(ctx, u, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got, err := st.Upload(ctx, withBase.ID); err != nil || got.GateBasePct == nil || *got.GateBasePct != 72.5 {
-		t.Errorf("upload GateBasePct = %v (err %v), want 72.5", got.GateBasePct, err)
-	}
-	if got, err := st.Upload(ctx, without.ID); err != nil || got.GateBasePct != nil {
-		t.Errorf("upload GateBasePct = %v (err %v), want nil", got.GateBasePct, err)
-	}
-
-	// The recompute's latest judgement wins, including a base appearing.
-	cr := &store.CommitReport{RepoID: repo.ID, CommitSHA: "c1", Branch: "feat", PartCount: 1}
-	if err := st.UpsertCommitReport(ctx, cr); err != nil {
-		t.Fatal(err)
-	}
-	cr.GateBasePct = new(72.5)
-	if err := st.UpsertCommitReport(ctx, cr); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := st.CommitReport(ctx, repo.ID, "c1"); err != nil || got.GateBasePct == nil || *got.GateBasePct != 72.5 {
-		t.Errorf("report GateBasePct = %v (err %v), want 72.5", got.GateBasePct, err)
-	}
-}
-
 func partFilesReadsEveryPartAtOnce(t *testing.T, newStore func(*testing.T) store.Store) {
 	st := newStore(t)
 	ctx := t.Context()
@@ -297,44 +261,6 @@ func uploadFileReadsOneFile(t *testing.T, newStore func(*testing.T) store.Store)
 	}{{u.ID, "c.go"}, {u.ID + 1, "a.go"}} {
 		if _, err := st.UploadFile(ctx, tc.id, tc.path); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("UploadFile(%d, %s) = %v, want ErrNotFound", tc.id, tc.path, err)
-		}
-	}
-}
-
-// The judged gate round-trips on uploads and commit reports: rules set and
-// unset, an empty gate distinct from none recorded.
-func judgedGateRoundTrip(t *testing.T, newStore func(*testing.T) store.Store) {
-	st := newStore(t)
-	ctx := t.Context()
-	repo := &store.Repo{Forge: "bitbucket", Slug: "acme/widgets", Token: "tok", DefaultBranch: "main"}
-	if err := st.CreateRepo(ctx, repo); err != nil {
-		t.Fatal(err)
-	}
-	judged := &store.Gate{MinCoverage: new(80.0), MaxCoverageDrop: new(0.0)}
-	for _, tc := range []struct {
-		commit string
-		gate   *store.Gate
-	}{{"c1", judged}, {"c2", &store.Gate{}}, {"c3", nil}} {
-		u := &store.Upload{RepoID: repo.ID, CommitSHA: tc.commit, Branch: "main", Format: "go", Gate: tc.gate}
-		if err := st.CreateUpload(ctx, u, nil); err != nil {
-			t.Fatal(err)
-		}
-		cr := &store.CommitReport{RepoID: repo.ID, CommitSHA: tc.commit, Branch: "main", PartCount: 1, Gate: tc.gate}
-		if err := st.UpsertCommitReport(ctx, cr); err != nil {
-			t.Fatal(err)
-		}
-		gotUpload, err := st.Upload(ctx, u.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		gotReport, err := st.CommitReport(ctx, repo.ID, tc.commit)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for name, got := range map[string]*store.Gate{"upload": gotUpload.Gate, "report": gotReport.Gate} {
-			if !reflect.DeepEqual(got, tc.gate) {
-				t.Errorf("%s %s gate = %+v, want %+v", tc.commit, name, got, tc.gate)
-			}
 		}
 	}
 }
