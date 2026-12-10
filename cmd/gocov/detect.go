@@ -285,6 +285,29 @@ func slugFromRemote(remote string) string {
 	return m[1]
 }
 
+// hostFromRemote returns the host of a remote URL, lower-cased and without
+// the user, credentials or port around it, for the forms slugFromRemote
+// reads: https://token@github.com/acme/widgets.git,
+// ssh://git@github.com:22/acme/widgets.git and the scp-style
+// git@github.com:acme/widgets.git all answer "github.com". "" when the
+// remote names no host, as a local path does. It cuts the host out by hand
+// because net/url refuses credentials that git accepts.
+func hostFromRemote(remote string) string {
+	remote = strings.TrimSpace(remote)
+	host, _, scp := strings.Cut(remote, ":")
+	if _, rest, ok := strings.Cut(remote, "://"); ok {
+		host, _, _ = strings.Cut(rest, "/")
+	} else if !scp || strings.Contains(host, "/") {
+		// scp-style is [user@]host:path, or [host:port]:path in brackets.
+		// As git reads it, a slash before the first colon makes the whole
+		// thing a local path.
+		return ""
+	}
+	host = strings.TrimPrefix(host[strings.LastIndex(host, "@")+1:], "[")
+	host, _, _ = strings.Cut(host, ":")
+	return strings.ToLower(strings.TrimSuffix(host, "."))
+}
+
 // runGit is the production gitFunc.
 func runGit(args ...string) (string, error) {
 	out, err := exec.Command("git", args...).Output()
