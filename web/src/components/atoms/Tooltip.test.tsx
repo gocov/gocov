@@ -121,6 +121,18 @@ test("dismissed under both, the hint does not come back when only one of them en
   expect(tip).not.toBeVisible();
 });
 
+test("a hover that Escape dismissed does not hold a later focus's hint open", async () => {
+  const { user, anchor, tip } = setup();
+  await user.hover(anchor);
+  await user.hover(tip);
+  // The bubble goes from under the pointer, and nothing says the pointer left.
+  await user.keyboard("{Escape}");
+  await user.tab();
+  expect(tip).toBeVisible();
+  await user.tab();
+  expect(tip).not.toBeVisible();
+});
+
 // jsdom lays nothing out, so the boxes are given: a 220px bubble over an
 // anchor at `left`, `width` wide, in a viewport `viewport` wide.
 test.each([

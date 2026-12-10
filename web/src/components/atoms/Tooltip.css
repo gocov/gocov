@@ -8,13 +8,16 @@
 }
 /* Shown and hidden by its `hidden` attribute, so it sets no `display`. */
 .Tooltip__bubble {
-  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  --tooltip-gap: 6px;
+  position: absolute; bottom: calc(100% + var(--tooltip-gap)); left: 50%; transform: translateX(-50%);
   z-index: 2; max-width: 220px; width: max-content;
   padding: 4px var(--space-1);
   border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface); color: var(--text);
   font-size: var(--font-sm); line-height: 1.4; text-align: left;
 }
-/* The gap down to the anchor is the bubble's too (its 6px and the border),
+/* The gap down to the anchor is the bubble's too (the gap and the border),
    so the pointer crosses from one to the other without leaving the hint. */
-.Tooltip__bubble::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 7px; }
+.Tooltip__bubble::after {
+  content: ""; position: absolute; top: 100%; left: 0; right: 0; height: calc(var(--tooltip-gap) + 1px);
+}

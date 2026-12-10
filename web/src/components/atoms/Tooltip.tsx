@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./Tooltip.css";
 
 /** The closest the bubble comes to an edge of the viewport, in px (`--space-1`). */
@@ -14,7 +14,8 @@ const EDGE = 8;
  * The hint stays while the pointer is on the bubble, and Escape puts it away
  * until the next hover or focus (WCAG 1.4.13). Hidden, the bubble is still
  * what describes the anchor. It sits centred above the anchor, moved sideways
- * only as far as keeps it inside the viewport.
+ * only as far as keeps it inside the viewport. It is positioned inside its
+ * parent, so a container that clips its overflow clips the bubble too.
  */
 export function Tooltip({ text, children }: { text: string; children: ReactNode }) {
   const id = useId();
@@ -37,18 +38,24 @@ export function Tooltip({ text, children }: { text: string; children: ReactNode 
       // On a screen narrower than the bubble, its start is what stays in view.
       setShift(Math.round(Math.max(EDGE + half, Math.min(centre, last)) - centre));
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
     place();
     window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, text]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Nothing holds it any more: hidden under the pointer, the bubble may
+      // never report that the pointer left.
+      held.current = { hover: false, focus: false };
+      setOpen(false);
+    };
     // On the document: a hint that is only hovered has the focus elsewhere.
     document.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("resize", place);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, text]);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   return (
     <span
