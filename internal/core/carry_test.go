@@ -177,14 +177,14 @@ func TestRecomputeCarriedPartsInTheGateButNotTheDiff(t *testing.T) {
 
 func TestPRCommentNamesCarriedParts(t *testing.T) {
 	p, _, _ := newPipeline(t, store.Gate{})
-	body := p.prCommentBody(&store.Upload{CommitSHA: "f2f2f2f2f2", TotalPct: 70}, "", nil, Verdict{}, []CarriedPart{
+	body := p.prCommentBody(&Merged{Upload: &store.Upload{CommitSHA: "f2f2f2f2f2", TotalPct: 70}, Carried: []CarriedPart{
 		{Part: "api", CommitSHA: "a1a1a1a1a1a1a1a1", UploadID: 3},
 		{Part: "e2e", CommitSHA: "b2b2b2b2b2b2b2b2", UploadID: 4},
-	})
+	}}, "")
 	if want := "- Carried forward: `api` from `a1a1a1a1a1a1`, `e2e` from `b2b2b2b2b2b2`\n"; !strings.Contains(body, want) {
 		t.Errorf("comment lacks %q:\n%s", want, body)
 	}
-	if body := p.prCommentBody(&store.Upload{CommitSHA: "f2f2f2f2f2"}, "", nil, Verdict{}, nil); strings.Contains(body, "Carried") {
+	if body := p.prCommentBody(&Merged{Upload: &store.Upload{CommitSHA: "f2f2f2f2f2"}}, ""); strings.Contains(body, "Carried") {
 		t.Errorf("comment names carried parts without any:\n%s", body)
 	}
 }

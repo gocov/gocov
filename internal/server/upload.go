@@ -74,8 +74,8 @@ type uploadResponse struct {
 	CoveredStmts int64    `json:"covered_stmts"`
 	TotalStmts   int64    `json:"total_stmts"`
 	DeltaPct     *float64 `json:"delta_pct,omitempty"`
-	BuildStatus  string   `json:"build_status"`  // "posted", "skipped" or "error: ..."
-	CodeInsights string   `json:"code_insights"` // "posted", "skipped" or "error: ..."
+	BuildStatus  string   `json:"build_status"`  // "posted", "skipped", "skipped: ...", "queued: ..." or "error: ..."
+	CodeInsights string   `json:"code_insights"` // the same words as build_status
 	// RepoCreated reports that this upload auto-registered the repo
 	// through a workspace token.
 	RepoCreated bool `json:"repo_created,omitzero"`
@@ -114,7 +114,7 @@ type uploadResponse struct {
 	DiffCoveredLines *int64   `json:"diff_covered_lines,omitempty"`
 	DiffTotalLines   *int64   `json:"diff_total_lines,omitempty"`
 	DiffStatus       string   `json:"diff_status,omitempty"` // "computed", "skipped: ..." or "error: ..."
-	PRComment        string   `json:"pr_comment,omitempty"`  // "posted", "updated", "skipped" or "error: ..."
+	PRComment        string   `json:"pr_comment,omitempty"`  // the words of build_status, or "updated"
 }
 
 // mergeReach is every part a commit's merged report can be built from:

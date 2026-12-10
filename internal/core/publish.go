@@ -52,8 +52,10 @@ const Queued = "queued: pushed with a concurrent upload of this commit"
 // pushBuildStatus posts a "coverage: X% (±Y)" build status to the repo's
 // forge; a failed coverage gate turns the state into FAILED so the forge
 // can block the merge. Best effort: push failures are reported in the
-// response but do not fail the upload.
-func (p *Pipeline) pushBuildStatus(ctx context.Context, fg forge.Forge, repo *store.Repo, u *store.Upload, link string, deltaPct *float64, gate Verdict) string {
+// response but do not fail the upload. The bool reports whether the status
+// reached the forge.
+func (p *Pipeline) pushBuildStatus(ctx context.Context, fg forge.Forge, repo *store.Repo, m *Merged, link string) (string, bool) {
+	u, deltaPct, gate := m.Upload, m.Delta, m.Verdict
 	desc := fmt.Sprintf("coverage: %.1f%%", u.TotalPct)
 	if deltaPct != nil {
 		desc += fmt.Sprintf(" (%+.1f%%)", *deltaPct)
@@ -73,9 +75,9 @@ func (p *Pipeline) pushBuildStatus(ctx context.Context, fg forge.Forge, repo *st
 	}
 	if err := fg.PostBuildStatus(ctx, repo.Slug, u.CommitSHA, status); err != nil {
 		p.Log.Error("post build status", "repo", repo.Slug, "commit", u.CommitSHA, "err", err)
-		return "error: " + err.Error()
+		return "error: " + err.Error(), false
 	}
-	return "posted"
+	return "posted", true
 }
 
 // insightsMaxAnnotations caps report annotations at the forge API's
@@ -86,8 +88,9 @@ const insightsMaxAnnotations = 100
 // PR uploads, annotates uncovered changed lines inline in the diff. Best
 // effort like the build status: failures land in the response field and
 // the log, never in the upload result.
-func (p *Pipeline) pushCodeInsights(ctx context.Context, fg forge.Forge, repo *store.Repo, u *store.Upload, link string, deltaPct *float64, gate Verdict) string {
-	report, annotations := p.insightsReport(u, link, deltaPct, gate)
+func (p *Pipeline) pushCodeInsights(ctx context.Context, fg forge.Forge, repo *store.Repo, m *Merged, link string) string {
+	u := m.Upload
+	report, annotations := insightsReport(m, link)
 	err := fg.PublishReport(ctx, repo.Slug, u.CommitSHA, report, annotations)
 	if errors.Is(err, forge.ErrNotImplemented) {
 		// A wrapped sentinel carries the forge's reason (e.g. GitHub
@@ -109,7 +112,8 @@ func (p *Pipeline) pushCodeInsights(ctx context.Context, fg forge.Forge, repo *s
 // insightsReport builds the report card and its annotations. The data
 // fields stay well under the forge API's cap of ten; annotations exist
 // only for PR uploads, and only on uncovered changed lines.
-func (p *Pipeline) insightsReport(u *store.Upload, link string, deltaPct *float64, gate Verdict) (forge.Report, []forge.Annotation) {
+func insightsReport(m *Merged, link string) (forge.Report, []forge.Annotation) {
+	u, deltaPct, gate := m.Upload, m.Delta, m.Verdict
 	data := []forge.ReportData{
 		{Title: "Total coverage", Type: forge.DataPercentage, Value: u.TotalPct},
 	}
@@ -258,11 +262,12 @@ const PRCommentMarker = "**gocov**"
 // pushPRComment posts or updates the coverage summary comment on the pull
 // request. Returns "" for non-PR uploads so the field is omitted from the
 // response.
-func (p *Pipeline) pushPRComment(ctx context.Context, fg forge.Forge, repo *store.Repo, u *store.Upload, link string, deltaPct *float64, gate Verdict, carried []CarriedPart) string {
+func (p *Pipeline) pushPRComment(ctx context.Context, fg forge.Forge, repo *store.Repo, m *Merged, link string) string {
+	u := m.Upload
 	if u.PRID == "" {
 		return ""
 	}
-	body := p.prCommentBody(u, link, deltaPct, gate, carried)
+	body := p.prCommentBody(m, link)
 
 	// Best effort update-in-place: any failure falls back to posting a
 	// fresh comment, which is never worse than the old behavior.
@@ -288,7 +293,8 @@ func (p *Pipeline) pushPRComment(ctx context.Context, fg forge.Forge, repo *stor
 // prCommentMaxFiles caps the uncovered-lines table in PR comments.
 const prCommentMaxFiles = 20
 
-func (p *Pipeline) prCommentBody(u *store.Upload, link string, deltaPct *float64, gate Verdict, carried []CarriedPart) string {
+func (p *Pipeline) prCommentBody(m *Merged, link string) string {
+	u, deltaPct, gate, carried := m.Upload, m.Delta, m.Verdict, m.Carried
 	var sb strings.Builder
 	short := ShortSHA(u.CommitSHA)
 	fmt.Fprintf(&sb, "**gocov** report for `%s`\n\n", short)
@@ -379,14 +385,19 @@ func mdPath(p string) string {
 }
 
 // PushResult is what each forge surface did with this upload, in the
-// words the uploader sees: "posted", "skipped", "skipped: superseded" or
-// an "error: ..." explaining why not. None of them is a failure of the
-// upload itself.
+// words the uploader sees: "posted", "updated" (a PR comment edited in
+// place), "skipped" or "skipped: ..." with the reason, Queued, or an
+// "error: ..." explaining why not; "" for a surface the upload does not
+// have. None of them is a failure of the upload itself, and nothing is
+// decided by reading them back.
 type PushResult struct {
 	BuildStatus  string
 	CodeInsights string
 	PRComment    string
 
+	// statusPosted is pushBuildStatus's bool: pushRound records the commit
+	// as pushed by it.
+	statusPosted bool
 	// timings is for the accept log only; it never reaches the uploader.
 	timings pushTimings
 }
@@ -416,12 +427,12 @@ type pushTimings struct {
 // newest merged state (followUp), so the last word on the forge is always
 // the newest one. A failed build status records nothing, and a later part
 // retries.
-func (p *Pipeline) Push(ctx context.Context, fg forge.Forge, repo *store.Repo, upload *store.Upload, rc *Merged) PushResult {
+func (p *Pipeline) Push(ctx context.Context, fg forge.Forge, repo *store.Repo, upload *store.Upload, m *Merged) PushResult {
 	if fg == nil {
 		p.Log.Debug("forge push skipped: no forge connection", "repo", repo.Slug)
 		return everySurface("skipped", upload.PRID != "")
 	}
-	res, again := p.pushRound(ctx, fg, repo, upload, rc)
+	res, again := p.pushRound(ctx, fg, repo, upload, m)
 	if again {
 		p.bg.Go(func(ctx context.Context) { p.followUp(ctx, repo, upload.CommitSHA) })
 	}
@@ -462,10 +473,10 @@ func (p *Pipeline) followUp(ctx context.Context, repo *store.Repo, commitSHA str
 }
 
 // pushRound claims the commit's push lease at upload's version, pushes
-// rc's surfaces if it got it and releases it, reporting whether uploads
+// m's surfaces if it got it and releases it, reporting whether uploads
 // queued behind it meanwhile.
-func (p *Pipeline) pushRound(ctx context.Context, fg forge.Forge, repo *store.Repo, upload *store.Upload, rc *Merged) (PushResult, bool) {
-	merged := rc.Upload
+func (p *Pipeline) pushRound(ctx context.Context, fg forge.Forge, repo *store.Repo, upload *store.Upload, m *Merged) (PushResult, bool) {
+	pr := m.Upload.PRID != ""
 	start := time.Now()
 	claim, lease, err := p.Store.ClaimPush(ctx, repo.ID, upload.CommitSHA, upload.ID, pushLease)
 	claimed := time.Since(start)
@@ -474,20 +485,19 @@ func (p *Pipeline) pushRound(ctx context.Context, fg forge.Forge, repo *store.Re
 	switch {
 	case err != nil:
 		p.Log.Warn("forge push claim", "repo", repo.Slug, "commit", upload.CommitSHA, "err", err)
-		res = everySurface("error: "+err.Error(), merged.PRID != "")
+		res = everySurface("error: "+err.Error(), pr)
 	case claim == store.PushSuperseded:
-		res = everySurface("skipped: superseded", merged.PRID != "")
+		res = everySurface("skipped: superseded", pr)
 	case claim == store.PushQueued:
-		res = everySurface(Queued, merged.PRID != "")
+		res = everySurface(Queued, pr)
 	default:
 		pushCtx, cancel := context.WithTimeout(ctx, statusPushTimeout)
-		res = p.pushSurfaces(pushCtx, fg, repo, merged, p.ReportURL(merged, len(rc.Parts)), rc.Delta, rc.Verdict, rc.Carried)
+		res = p.pushSurfaces(pushCtx, fg, repo, m)
 		cancel()
 		// The build status gates merges; only it holds back the version.
 		// Insights and the PR comment are best effort.
-		pushed := !strings.HasPrefix(res.BuildStatus, "error")
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishPushTimeout)
-		again, err = p.Store.FinishPush(fctx, repo.ID, upload.CommitSHA, upload.ID, lease, pushed)
+		again, err = p.Store.FinishPush(fctx, repo.ID, upload.CommitSHA, upload.ID, lease, res.statusPosted)
 		cancel()
 		if err != nil {
 			// The lease lapses on its own; the queued uploads wait for the
@@ -518,26 +528,28 @@ func (p *Pipeline) latestMerged(ctx context.Context, repo *store.Repo, commitSHA
 	return newest, merged, nil
 }
 
-// pushSurfaces drives the three surfaces through the repo's forge client.
-// They are independent requests (forge clients hold no mutable state) and
-// each writes only its own result field, so they run concurrently: the
-// push, which holds the commit's push lease, takes as long as the slowest
-// surface rather than the sum of all three.
-func (p *Pipeline) pushSurfaces(ctx context.Context, fg forge.Forge, repo *store.Repo, u *store.Upload, link string, deltaPct *float64, gate Verdict, carried []CarriedPart) PushResult {
+// pushSurfaces drives the three surfaces of a commit's merged report
+// through the repo's forge client. They are independent requests (forge
+// clients hold no mutable state) and each writes only its own result
+// fields, so they run concurrently: the push, which holds the commit's push
+// lease, takes as long as the slowest surface rather than the sum of all
+// three.
+func (p *Pipeline) pushSurfaces(ctx context.Context, fg forge.Forge, repo *store.Repo, m *Merged) PushResult {
+	link := p.ReportURL(m.Upload, len(m.Parts))
 	res := PushResult{timings: pushTimings{ran: true}}
 	var wg sync.WaitGroup
 	t := &res.timings
 	wg.Go(func() {
 		defer timeInto(&t.status)()
-		res.BuildStatus = p.pushBuildStatus(ctx, fg, repo, u, link, deltaPct, gate)
+		res.BuildStatus, res.statusPosted = p.pushBuildStatus(ctx, fg, repo, m, link)
 	})
 	wg.Go(func() {
 		defer timeInto(&t.insights)()
-		res.CodeInsights = p.pushCodeInsights(ctx, fg, repo, u, link, deltaPct, gate)
+		res.CodeInsights = p.pushCodeInsights(ctx, fg, repo, m, link)
 	})
 	wg.Go(func() {
 		defer timeInto(&t.comment)()
-		res.PRComment = p.pushPRComment(ctx, fg, repo, u, link, deltaPct, gate, carried)
+		res.PRComment = p.pushPRComment(ctx, fg, repo, m, link)
 	})
 	wg.Wait()
 	return res
