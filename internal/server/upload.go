@@ -70,6 +70,17 @@ const maxProfilesPerUpload = 100
 // (testresults.go).
 const maxPartsPerCommit = 50
 
+// maxPRIDLen and maxPathPrefixLen bound, in bytes, the two fields that are
+// kept with every upload as they are sent and that nothing else bounds. The
+// store would keep megabytes of either, and the pages that list uploads
+// would send them back. A pull request id is a number on every forge, and
+// a path prefix is a module path or a checkout directory, which Linux
+// holds to 4096 bytes. The branch's bound is store.MaxBranchLen.
+const (
+	maxPRIDLen       = 64
+	maxPathPrefixLen = 4096
+)
+
 type uploadResponse struct {
 	ID           int64    `json:"id"`
 	TotalPct     float64  `json:"total_pct"`
@@ -461,6 +472,13 @@ func (s *Server) readUploadTarget(w http.ResponseWriter, r *http.Request, auth u
 		httpError(w, http.StatusBadRequest, "invalid commit %q: want up to 64 alphanumeric, dot, dash or underscore characters", t.commit)
 		return nil, false
 	}
+	// A branch and a pull request id are kept as they are sent: neither has
+	// a shape to be held to, only a length. The branch is checked as
+	// resolved, so a default branch saved before the settings forms had the
+	// limit is refused here too.
+	if !fieldFits(w, "branch", t.branch, store.MaxBranchLen) || !fieldFits(w, "pr_id", t.prID, maxPRIDLen) {
+		return nil, false
+	}
 
 	// Omitting the part keeps the historical single-upload behaviour:
 	// everything lands in core.DefaultPart.
@@ -471,6 +489,17 @@ func (s *Server) readUploadTarget(w http.ResponseWriter, r *http.Request, auth u
 	}
 	t.part = part
 	return t, true
+}
+
+// fieldFits refuses, with a 400 that names the field, a form value longer
+// than limit bytes; a false return means the response is written. The
+// value is not echoed, being too long to be read.
+func fieldFits(w http.ResponseWriter, field, value string, limit int) bool {
+	if len(value) > limit {
+		httpError(w, http.StatusBadRequest, "invalid %s: want at most %d bytes, got %d", field, limit, len(value))
+		return false
+	}
+	return true
 }
 
 // claimTokenless marks a tokenless upload's provenance and claims its
@@ -550,6 +579,9 @@ func (s *Server) readUploadRequest(w http.ResponseWriter, r *http.Request, auth 
 	req := &uploadRequest{
 		uploadTarget: *target,
 		pathPrefix:   strings.TrimSuffix(r.FormValue("path_prefix"), "/"),
+	}
+	if !fieldFits(w, "path_prefix", req.pathPrefix, maxPathPrefixLen) {
+		return nil, false
 	}
 	repo := req.repo
 

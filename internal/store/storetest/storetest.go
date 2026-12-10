@@ -6,6 +6,7 @@ package storetest
 
 import (
 	"errors"
+	"math/rand/v2"
 	"reflect"
 	"testing"
 	"time"
@@ -49,6 +50,8 @@ func Run(t *testing.T, newStore func(*testing.T) store.Store) {
 	t.Run("WorkspaceGrantStaysOnItsForge", func(t *testing.T) { workspaceGrantStaysOnItsForge(t, newStore) })
 	t.Run("ConnectionFlagWritesAreNarrow", func(t *testing.T) { connectionFlagWritesAreNarrow(t, newStore) })
 	t.Run("UnstorableTextIsRefused", func(t *testing.T) { unstorableTextIsRefused(t, newStore) })
+	t.Run("UploadOffsetOutOfRange", func(t *testing.T) { uploadOffsetOutOfRange(t, newStore) })
+	t.Run("LongestBranchIsKept", func(t *testing.T) { longestBranchIsKept(t, newStore) })
 }
 
 func gateBasePctRoundTrip(t *testing.T, newStore func(*testing.T) store.Store) {
@@ -203,6 +206,58 @@ func namesAreScopedPerForge(t *testing.T, newStore func(*testing.T) store.Store)
 	}
 	if _, err := s.RepoByID(ctx, bbRepo.ID); err != nil {
 		t.Errorf("the bitbucket namesake was cascaded away: %v", err)
+	}
+}
+
+// A branch of store.MaxBranchLen bytes is kept and found again wherever a
+// branch is kept, which is what holds that limit inside what Postgres can
+// index. The name is random, so that Postgres has nothing to compress it
+// by.
+func longestBranchIsKept(t *testing.T, newStore func(*testing.T) store.Store) {
+	st := newStore(t)
+	ctx := t.Context()
+	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	rnd := rand.New(rand.NewPCG(1, 2))
+	name := make([]byte, store.MaxBranchLen)
+	for i := range name {
+		name[i] = alphabet[rnd.IntN(len(alphabet))]
+	}
+	branch := string(name)
+
+	ws := &store.Workspace{Forge: "github", Prefix: "acme", Token: "ws-tok", DefaultBranch: branch}
+	if err := st.CreateWorkspace(ctx, ws); err != nil {
+		t.Fatalf("a workspace whose default branch is the longest: %v", err)
+	}
+	repo := &store.Repo{Forge: "github", Slug: "acme/widgets", Token: "tok", DefaultBranch: branch}
+	if err := st.CreateRepo(ctx, repo); err != nil {
+		t.Fatalf("a repo whose default branch is the longest: %v", err)
+	}
+	if got, err := st.RepoByID(ctx, repo.ID); err != nil || got.DefaultBranch != branch {
+		t.Errorf("the repo's default branch did not round-trip (err %v)", err)
+	}
+
+	upload := &store.Upload{RepoID: repo.ID, CommitSHA: "c1", Branch: branch, Format: "go", Part: "default"}
+	if err := st.CreateUpload(ctx, upload, nil); err != nil {
+		t.Fatalf("an upload on the longest branch: %v", err)
+	}
+	if ups, err := st.ListBranchUploads(ctx, repo.ID, branch, 0, 0); err != nil || len(ups) != 1 || ups[0].Branch != branch {
+		t.Errorf("ListBranchUploads on the longest branch = %d uploads (err %v), want the one", len(ups), err)
+	}
+
+	report := &store.CommitReport{RepoID: repo.ID, CommitSHA: "c1", Branch: branch, PartCount: 1}
+	if err := st.UpsertCommitReport(ctx, report); err != nil {
+		t.Fatalf("a commit report on the longest branch: %v", err)
+	}
+	if crs, err := st.ListBranchCommitReports(ctx, repo.ID, branch, 0); err != nil || len(crs) != 1 || crs[0].Branch != branch {
+		t.Errorf("ListBranchCommitReports on the longest branch = %d reports (err %v), want the one", len(crs), err)
+	}
+
+	run := &store.TestRun{RepoID: repo.ID, CommitSHA: "c1", Branch: branch, Part: "default"}
+	if err := st.ReplaceTestRun(ctx, run, []store.TestCase{{Suite: "a", Name: "x", Outcome: store.TestPassed}}); err != nil {
+		t.Fatalf("a test run on the longest branch: %v", err)
+	}
+	if snap, err := st.SlowestTests(ctx, repo.ID, branch, 1); err != nil || snap.CommitSHA != "c1" {
+		t.Errorf("SlowestTests on the longest branch = %+v (err %v), want c1's", snap, err)
 	}
 }
 

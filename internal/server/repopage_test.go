@@ -3,9 +3,11 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -320,6 +322,51 @@ func TestAPIRepoUploads(t *testing.T) {
 	}
 	if rec := get(f, "/api/ui/repo-uploads/bitbucket/acme/nope"); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown repo = %d, want 404", rec.Code)
+	}
+}
+
+// The page is whatever the URL says. One past the end is an empty page
+// however large its number, and one that is not a page at all is the
+// first. strconv.Atoi answers a number too large for an int with the
+// largest int, and ten times a page near it wrapped: below zero, to an
+// offset no store runs (Postgres: "OFFSET must not be negative"), which
+// made the request a 500, or round to a small offset, which answered with
+// rows from the middle of the history.
+func TestAPIRepoUploadsPageOutOfRange(t *testing.T) {
+	f := newFixture(t, nil)
+	for i := range 5 {
+		u := &store.Upload{RepoID: f.repo.ID, CommitSHA: fmt.Sprintf("c%d", i), Branch: "main", Format: "go"}
+		if err := f.store.CreateUpload(t.Context(), u, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	history := func(query string) repoUploadsDTO {
+		t.Helper()
+		rec := get(f, "/api/ui/repo-uploads/bitbucket/acme/widgets?"+query)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("?%s: status = %d, body = %s", query, rec.Code, rec.Body)
+		}
+		return decodeJSON[repoUploadsDTO](t, rec)
+	}
+
+	for _, page := range []string{
+		"1",
+		strconv.Itoa(maxUploadsPage),
+		strconv.Itoa(maxUploadsPage + 1), // times ten, below zero
+		strconv.Itoa(math.MaxInt),
+		"1844674407370955162", // times ten, 4 where an int has 64 bits
+		"99999999999999999999",
+	} {
+		for _, query := range []string{"page=" + page, "branch=main&page=" + page} {
+			if got := history(query); len(got.Uploads) != 0 || got.HasOlder {
+				t.Errorf("?%s = %v, older=%v; want an empty page with nothing older", query, uploadSHAs(got.Uploads), got.HasOlder)
+			}
+		}
+	}
+	for _, page := range []string{"", "0", "-1", "-99999999999999999999", "two"} {
+		if got := uploadSHAs(history("page=" + page).Uploads); !slices.Equal(got, []string{"c4", "c3", "c2", "c1", "c0"}) {
+			t.Errorf("?page=%s = %v, want the first page", page, got)
+		}
 	}
 }
 

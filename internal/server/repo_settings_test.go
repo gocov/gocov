@@ -175,6 +175,8 @@ func TestAPIRepoSettingsValidation(t *testing.T) {
 		in   repoSettingsInput
 	}{
 		{"empty branch", repoSettingsInput{DefaultBranch: ""}},
+		{"branch one byte too long", repoSettingsInput{DefaultBranch: strings.Repeat("b", store.MaxBranchLen+1)}},
+		{"branch too long only in bytes", repoSettingsInput{DefaultBranch: strings.Repeat("é", store.MaxBranchLen/2+1)}},
 		{"gate out of range", repoSettingsInput{DefaultBranch: "main", Gate: gateDTO{MinDiffCoverage: new(float64(-1))}}},
 		{"bad ignore pattern", repoSettingsInput{DefaultBranch: "main", IgnorePaths: "src/[unclosed"}},
 	} {
@@ -183,10 +185,26 @@ func TestAPIRepoSettingsValidation(t *testing.T) {
 			if rec.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("status = %d, want 422 (body %s)", rec.Code, rec.Body)
 			}
+			if want := "Base branch cannot be longer than 1024 bytes."; strings.HasPrefix(tc.name, "branch ") && !strings.Contains(rec.Body.String(), want) {
+				t.Errorf("body = %s, want the message %q", rec.Body, want)
+			}
 		})
 	}
 	if repo, _ := f.store.RepoBySlug(t.Context(), "bitbucket", "acme/widgets"); repo.DefaultBranch != "main" {
 		t.Errorf("a refused save changed the repo: %+v", repo)
+	}
+}
+
+// The base branch has the limit an upload's branch has (validBranch), and
+// one of exactly that length is saved; TestAPIRepoSettingsValidation has
+// the ones past it.
+func TestAPIRepoSettingsLongestBranch(t *testing.T) {
+	f, sess := newWorkspaceFixture(t, true)
+	longest := strings.Repeat("b", store.MaxBranchLen)
+	rec := postJSON(t, f, "/api/ui/repo-settings/save/bitbucket/acme/widgets", repoSettingsInput{DefaultBranch: longest}, sess)
+	wantStatus(t, rec, "the longest branch", http.StatusOK)
+	if repo, _ := f.store.RepoBySlug(t.Context(), "bitbucket", "acme/widgets"); repo.DefaultBranch != longest {
+		t.Errorf("the longest branch was not saved: %d bytes", len(repo.DefaultBranch))
 	}
 }
 

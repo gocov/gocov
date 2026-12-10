@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -126,6 +127,46 @@ func uploadLifecycle(t *testing.T, newStore func(*testing.T) store.Store) {
 	}
 	if err := st.DeleteRepo(ctx, repo.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("second delete = %v, want ErrNotFound", err)
+	}
+}
+
+// An offset past the oldest upload is an empty list, however far past,
+// and one below zero is an error in every store, as it is to Postgres
+// (OFFSET must not be negative).
+func uploadOffsetOutOfRange(t *testing.T, newStore func(*testing.T) store.Store) {
+	st := newStore(t)
+	ctx := t.Context()
+	repo := &store.Repo{Forge: "bitbucket", Slug: "acme/widgets", Token: "tok", DefaultBranch: "main"}
+	if err := st.CreateRepo(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	for _, commit := range []string{"c1", "c2"} {
+		u := &store.Upload{RepoID: repo.ID, CommitSHA: commit, Branch: "main", Format: "go"}
+		if err := st.CreateUpload(ctx, u, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lists := map[string]func(offset, limit int) ([]*store.Upload, error){
+		"ListUploads": func(offset, limit int) ([]*store.Upload, error) {
+			return st.ListUploads(ctx, repo.ID, offset, limit)
+		},
+		"ListBranchUploads": func(offset, limit int) ([]*store.Upload, error) {
+			return st.ListBranchUploads(ctx, repo.ID, "main", offset, limit)
+		},
+	}
+	for name, list := range lists {
+		for _, limit := range []int{0, 11} {
+			for _, offset := range []int{2, math.MaxInt} {
+				if ups, err := list(offset, limit); err != nil || len(ups) != 0 {
+					t.Errorf("%s from offset %d, limit %d = %d uploads (err %v), want none", name, offset, limit, len(ups), err)
+				}
+			}
+			for _, offset := range []int{-1, math.MinInt} {
+				if ups, err := list(offset, limit); err == nil {
+					t.Errorf("%s from offset %d, limit %d = %d uploads, want an error", name, offset, limit, len(ups))
+				}
+			}
+		}
 	}
 }
 

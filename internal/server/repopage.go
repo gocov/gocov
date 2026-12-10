@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -395,12 +396,10 @@ func (s *Server) handleAPIRepoUploads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	branch := r.FormValue("branch")
-	page, _ := strconv.Atoi(r.FormValue("page"))
-	page = max(page, 0)
 
 	// Fetch the page and one row beyond it, so "Older" knows whether to
 	// render.
-	offset, limit := page*uploadsPageSize, uploadsPageSize+1
+	offset, limit := uploadsPage(r.FormValue("page"))*uploadsPageSize, uploadsPageSize+1
 	var (
 		fetched []*store.Upload
 		err     error
@@ -433,8 +432,22 @@ func (s *Server) handleAPIRepoUploads(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, dto)
 }
 
+// uploadsPage reads the upload history's ?page=, a page number counted
+// from zero. A value that is not one (absent, not a number, below zero)
+// is the first page. A number past the last page is an empty page however
+// large it is: strconv.Atoi answers one too large for an int with the
+// largest int, and the page is capped at maxUploadsPage, so its offset
+// cannot wrap into a negative one, which the store refuses, or into
+// another page's.
+func uploadsPage(raw string) int {
+	page, _ := strconv.Atoi(raw)
+	return min(max(page, 0), maxUploadsPage)
+}
+
 const (
 	uploadsPageSize = 10
+	// maxUploadsPage is the last page whose offset is still an int.
+	maxUploadsPage = math.MaxInt / uploadsPageSize
 	// recentUploads bounds the newest-uploads fetch that fills the branch
 	// selector.
 	recentUploads = 100

@@ -198,9 +198,9 @@ func (s *Server) handleAPIRepoSettingsSave(w http.ResponseWriter, r *http.Reques
 	if !readJSON(w, r, &in) {
 		return
 	}
-	branch := strings.TrimSpace(in.DefaultBranch)
-	if branch == "" {
-		invalid(w, "Base branch cannot be empty.")
+	branch, errLabel := validBranch("Base branch", in.DefaultBranch)
+	if errLabel != "" {
+		invalid(w, errLabel)
 		return
 	}
 	gate, errLabel := validGate(in.Gate.gate())

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -207,6 +208,23 @@ func validGate(gate store.Gate) (store.Gate, string) {
 	return gate, ""
 }
 
+// validBranch reads the branch a settings form saves as a repo's or a
+// workspace's default, trimmed; label is the form's name for it. An upload
+// that names no branch is stored under this one, so a default past an
+// upload's limit (store.MaxBranchLen) would be saved and then refuse each
+// of those uploads: it is refused at the form instead. A non-empty second
+// result is the message for the form, as validGate's is.
+func validBranch(label, raw string) (string, string) {
+	branch := strings.TrimSpace(raw)
+	switch {
+	case branch == "":
+		return "", label + " cannot be empty."
+	case len(branch) > store.MaxBranchLen:
+		return "", fmt.Sprintf("%s cannot be longer than %d bytes.", label, store.MaxBranchLen)
+	}
+	return branch, ""
+}
+
 // validRetention accepts the retention windows the Defaults selector
 // offers: 90 days, 1 year, or 0 (keep forever).
 func validRetention(days int) bool {
@@ -319,9 +337,9 @@ func (s *Server) handleAPIWorkspaceSettings(w http.ResponseWriter, r *http.Reque
 	if !readJSON(w, r, &in) {
 		return
 	}
-	branch := strings.TrimSpace(in.DefaultBranch)
-	if branch == "" {
-		invalid(w, "Default branch cannot be empty.")
+	branch, errLabel := validBranch("Default branch", in.DefaultBranch)
+	if errLabel != "" {
+		invalid(w, errLabel)
 		return
 	}
 	gate, errLabel := validGate(in.Gate.gate())

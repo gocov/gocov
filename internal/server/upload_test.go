@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/gocov/gocov/internal/store"
 )
 
 func TestUploadHappyPath(t *testing.T) {
@@ -1299,6 +1301,80 @@ func TestUploadRefusesAFieldThatIsNotText(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Errorf("a branch that is text: status = %d, body = %s", rec.Code, rec.Body)
 	}
+}
+
+// A branch, a pull request id and a path prefix are kept as they are sent,
+// and each has a length, in bytes, it may not pass (store.MaxBranchLen
+// says why the branch's matters: an upload with a longer one used to end
+// in a 500). The refusal names the field and keeps nothing; a value of
+// exactly the length is kept as it was sent.
+func TestUploadRefusesAFieldThatIsTooLong(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := t.Context()
+	limits := map[string]int{"branch": store.MaxBranchLen, "pr_id": maxPRIDLen, "path_prefix": maxPathPrefixLen}
+	// with is an upload's fields with one of them set.
+	with := func(field, value string) map[string]string {
+		fields := map[string]string{"commit": "c1", "branch": "main"}
+		fields[field] = value
+		return fields
+	}
+	refused := func(what string, rec *httptest.ResponseRecorder, field, sent string) {
+		t.Helper()
+		want := fmt.Sprintf("invalid %s: want at most %d bytes, got %d", field, limits[field], len(sent))
+		if rec.Code != http.StatusBadRequest || decodeJSON[map[string]string](t, rec)["error"] != want {
+			t.Errorf("%s: status = %d, body = %s; want 400 %q", what, rec.Code, rec.Body, want)
+		}
+	}
+	for field, limit := range limits {
+		// One byte over, and over only in bytes: the limit is the store's,
+		// which counts those, and half as many two-byte characters are as
+		// long.
+		for _, long := range []string{strings.Repeat("b", limit+1), strings.Repeat("é", limit/2+1)} {
+			refused("an upload", doUpload(t, f, "secret-token", with(field, long), testProfile), field, long)
+		}
+	}
+	// Test results read the branch and the pull request through the same
+	// door.
+	for _, field := range []string{"branch", "pr_id"} {
+		long := strings.Repeat("b", limits[field]+1)
+		refused("test results", postTestResults(t, f, "secret-token", with(field, long), report(junitReport)), field, long)
+	}
+	if uploads, err := f.store.ListUploads(ctx, f.repo.ID, 0, 0); err != nil || len(uploads) != 0 {
+		t.Errorf("uploads kept after the refusals: %d, %v", len(uploads), err)
+	}
+	if parts, err := f.store.CommitTestParts(ctx, f.repo.ID, "c1"); err != nil || len(parts) != 0 {
+		t.Errorf("test runs kept after the refusals: %v, %v", parts, err)
+	}
+
+	// Exactly as long as each may be.
+	longest := map[string]string{"commit": "c1"}
+	for field, limit := range limits {
+		longest[field] = strings.Repeat("b", limit)
+	}
+	rec := doUpload(t, f, "secret-token", longest, testProfile)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("an upload with each field at its limit: status = %d, body = %s", rec.Code, rec.Body)
+	}
+	u, err := f.store.Upload(ctx, decodeJSON[uploadResponse](t, rec).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Branch != longest["branch"] || u.PRID != longest["pr_id"] || u.PathPrefix != longest["path_prefix"] {
+		t.Errorf("kept a branch of %d bytes, a pr_id of %d and a path_prefix of %d; want each as sent", len(u.Branch), len(u.PRID), len(u.PathPrefix))
+	}
+	if rec := postTestResults(t, f, "secret-token", longest, report(junitReport)); rec.Code != http.StatusCreated {
+		t.Errorf("test results with each field at its limit: status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	// An upload that names no branch takes the repo's default, and a
+	// default saved before the settings forms had the limit is as long as
+	// it was: the branch is checked as it will be kept.
+	f.repo.DefaultBranch = strings.Repeat("b", store.MaxBranchLen+1)
+	if err := f.store.UpdateRepo(ctx, f.repo); err != nil {
+		t.Fatal(err)
+	}
+	refused("an upload onto a default branch that is too long",
+		doUpload(t, f, "secret-token", map[string]string{"commit": "c2"}, testProfile), "branch", f.repo.DefaultBranch)
 }
 
 // Who uploaded, and the commit's subject and author, are only ever shown.

@@ -425,6 +425,8 @@ func TestAPIWorkspaceSettingsValidation(t *testing.T) {
 		in   workspaceSettingsInput
 	}{
 		{"empty branch", workspaceSettingsInput{DefaultBranch: "  "}},
+		{"branch one byte too long", workspaceSettingsInput{DefaultBranch: strings.Repeat("b", store.MaxBranchLen+1)}},
+		{"branch too long only in bytes", workspaceSettingsInput{DefaultBranch: strings.Repeat("é", store.MaxBranchLen/2+1)}},
 		{"gate out of range", workspaceSettingsInput{DefaultBranch: "main", Gate: gateDTO{MinCoverage: new(float64(150))}}},
 		{"unknown retention", workspaceSettingsInput{DefaultBranch: "main", ReportRetentionDays: 7}},
 	} {
@@ -432,6 +434,9 @@ func TestAPIWorkspaceSettingsValidation(t *testing.T) {
 			rec := postJSON(t, f, "/api/ui/workspace-settings/save/bitbucket/acme", tc.in, sess)
 			if rec.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("status = %d, want 422 (body %s)", rec.Code, rec.Body)
+			}
+			if want := "Default branch cannot be longer than 1024 bytes."; strings.HasPrefix(tc.name, "branch ") && !strings.Contains(rec.Body.String(), want) {
+				t.Errorf("body = %s, want the message %q", rec.Body, want)
 			}
 			if decodeJSON[struct {
 				Error string `json:"error"`
@@ -448,6 +453,19 @@ func TestAPIWorkspaceSettingsValidation(t *testing.T) {
 	}
 	if ws, _ := f.store.WorkspaceByPrefix(t.Context(), "bitbucket", "acme"); ws.DefaultBranch != "main" {
 		t.Errorf("a refused save changed the workspace: %+v", ws)
+	}
+}
+
+// A workspace's default branch has the limit an upload's branch has
+// (validBranch), and one of exactly that length is saved;
+// TestAPIWorkspaceSettingsValidation has the ones past it.
+func TestAPIWorkspaceSettingsLongestBranch(t *testing.T) {
+	f, sess := newWorkspaceFixture(t, false)
+	longest := strings.Repeat("b", store.MaxBranchLen)
+	rec := postJSON(t, f, "/api/ui/workspace-settings/save/bitbucket/acme", workspaceSettingsInput{DefaultBranch: longest}, sess)
+	wantStatus(t, rec, "the longest branch", http.StatusOK)
+	if ws, _ := f.store.WorkspaceByPrefix(t.Context(), "bitbucket", "acme"); ws.DefaultBranch != longest {
+		t.Errorf("the longest branch was not saved: %d bytes", len(ws.DefaultBranch))
 	}
 }
 

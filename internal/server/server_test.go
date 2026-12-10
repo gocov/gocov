@@ -372,8 +372,9 @@ func TestURLThatIsNotTextIsMalformed(t *testing.T) {
 // Whatever bytes a request carries where it names or describes something
 // — in its path, its query, a form field, a file's name, its token, a tool
 // argument — the answer is not a 500. The in-memory store refuses what
-// Postgres refuses (text.Storable), so a string that gets past the server
-// to the store shows up here as it would in production.
+// Postgres refuses (text.Storable, a negative offset), so a string that
+// gets past the server to the store shows up here as it would in
+// production.
 //
 //	go test ./internal/server -run '^$' -fuzz FuzzRequestText -fuzztime 1m -fuzzminimizetime 1x
 //
@@ -382,6 +383,8 @@ func FuzzRequestText(f *testing.F) {
 	for _, seed := range []string{
 		"main", "", "feature/ünïcödé-✓", "a\x00b", "\xff\xfe", "caf\xe9", "cut \xe2\x9c", "%00", "%ff",
 		"a b", "../..", "x\r\ny", `q"uo\te`, "acme/widgets", "secret-token", "feed1234", "42",
+		// As a page: past any int, and an int whose offset is past any.
+		"99999999999999999999", "922337203685477581", "-1",
 	} {
 		f.Add(seed)
 	}
@@ -407,6 +410,8 @@ func FuzzRequestText(f *testing.F) {
 			"/api/ui/repos/bitbucket/acme/" + inPath,
 			"/api/ui/repos/bitbucket/acme/widgets?branch=" + inQuery,
 			"/api/ui/repo-uploads/bitbucket/acme/widgets?branch=" + inQuery,
+			"/api/ui/repo-uploads/bitbucket/acme/widgets?page=" + inQuery,
+			"/api/ui/repo-uploads/bitbucket/acme/widgets?branch=main&page=" + inQuery,
 			"/api/ui/uploads/7/files/" + inPath + "?parts=" + inQuery,
 			"/uploads/" + inPath,
 		} {
