@@ -4,6 +4,7 @@ package memory
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -75,11 +76,12 @@ func New() *Store {
 // user's forge workspaces) is taken there with U+FFFD in place of bytes
 // that are not UTF-8, though not with a NUL, and a grant's refresh token
 // is sealed before it is kept.
+//
+// The error does not repeat the string, which no store's may (the contract
+// suite's UnstorableTextIsRefused).
 func refuse(args ...any) error {
-	for _, a := range args {
-		if s, found := text.Unstorable(a); found {
-			return fmt.Errorf("memory: %q is not text a database holds: a NUL byte, or not UTF-8", s)
-		}
+	if text.Unstorable(args) {
+		return errors.New("memory: a string that is not text a database holds: a NUL byte, or not UTF-8")
 	}
 	return nil
 }

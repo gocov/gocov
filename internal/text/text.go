@@ -28,38 +28,33 @@ func Storable(s string) bool {
 	return utf8.ValidString(s) && strings.IndexByte(s, 0) < 0
 }
 
-// Unstorable returns the first string in v that is not Storable, and
-// whether there is one. It looks through pointers, interfaces, slices,
-// arrays, maps (keys and values) and the exported fields of structs, so v
-// can be a string, a decoded request body or a row on its way to the
-// store. It does not expect a value that points back at itself.
-func Unstorable(v any) (string, bool) {
+// Unstorable reports whether any string in v is not Storable. It looks
+// through pointers, interfaces, slices, arrays, maps (keys and values) and
+// the exported fields of structs, so v can be a string, a decoded request
+// body or a row on its way to the store. It does not expect a value that
+// points back at itself.
+//
+// It does not say which string, since that string can be a credential.
+func Unstorable(v any) bool {
 	return unstorable(reflect.ValueOf(v))
 }
 
-func unstorable(v reflect.Value) (string, bool) {
+func unstorable(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.String:
-		if s := v.String(); !Storable(s) {
-			return s, true
-		}
+		return !Storable(v.String())
 	case reflect.Pointer, reflect.Interface:
-		if !v.IsNil() {
-			return unstorable(v.Elem())
-		}
+		return !v.IsNil() && unstorable(v.Elem())
 	case reflect.Slice, reflect.Array:
 		for i := range v.Len() {
-			if s, found := unstorable(v.Index(i)); found {
-				return s, true
+			if unstorable(v.Index(i)) {
+				return true
 			}
 		}
 	case reflect.Map:
 		for iter := v.MapRange(); iter.Next(); {
-			if s, found := unstorable(iter.Key()); found {
-				return s, true
-			}
-			if s, found := unstorable(iter.Value()); found {
-				return s, true
+			if unstorable(iter.Key()) || unstorable(iter.Value()) {
+				return true
 			}
 		}
 	case reflect.Struct:
@@ -70,12 +65,12 @@ func unstorable(v reflect.Value) (string, bool) {
 			if f := v.Type().Field(i); !f.IsExported() && !f.Anonymous {
 				continue
 			}
-			if s, found := unstorable(v.Field(i)); found {
-				return s, true
+			if unstorable(v.Field(i)) {
+				return true
 			}
 		}
 	}
-	return "", false
+	return false
 }
 
 // replacement is U+FFFD, the character Unicode keeps for "something here

@@ -86,7 +86,7 @@ func (s *Server) mcpGetReport(ctx context.Context, raw json.RawMessage) (string,
 	}
 	// \u0000 in a JSON string decodes to a NUL byte, and a repo, commit or
 	// branch with one is not a name the store can be asked about.
-	if _, found := text.Unstorable(a); found {
+	if text.Unstorable(a) {
 		return "", errors.New("invalid arguments: a NUL byte in a string")
 	}
 	a.Forge, a.Repo = strings.TrimSpace(a.Forge), strings.Trim(strings.TrimSpace(a.Repo), "/")
