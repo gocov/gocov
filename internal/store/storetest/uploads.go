@@ -306,6 +306,43 @@ func uploadFileReadsOneFile(t *testing.T, newStore func(*testing.T) store.Store)
 	}
 }
 
+// A file at a path of profile.MaxPathLen bytes is kept and comes back from
+// every read of an upload's files, which is what holds that limit inside
+// what Postgres can index.
+func longestPathIsKept(t *testing.T, newStore func(*testing.T) store.Store) {
+	st := newStore(t)
+	ctx := t.Context()
+	repo := &store.Repo{Forge: "github", Slug: "acme/widgets", Token: "tok", DefaultBranch: "main"}
+	if err := st.CreateRepo(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	path := randomText(profile.MaxPathLen)
+	blocks := []profile.Block{{StartLine: 1, EndLine: 2, NumStmts: 3, Count: 1}}
+	u := &store.Upload{RepoID: repo.ID, CommitSHA: "c1", Branch: "main", Format: "go", Part: "default"}
+	files := []*store.UploadFile{
+		{Path: "a.go", Pct: 100, CoveredStmts: 3, TotalStmts: 3, Blocks: blocks},
+		{Path: path, Pct: 100, CoveredStmts: 3, TotalStmts: 3, Blocks: blocks},
+	}
+	if err := st.CreateUpload(ctx, u, files); err != nil {
+		t.Fatalf("an upload with a file at the longest path: %v", err)
+	}
+
+	// A kilobyte of path is not printed when a read fails: the file is
+	// looked for, and the failure says how many came back.
+	kept := func(f *store.UploadFile) bool {
+		return f.UploadID == u.ID && f.Path == path && f.TotalStmts == 3 && reflect.DeepEqual(f.Blocks, blocks)
+	}
+	if got, err := st.UploadFile(ctx, u.ID, path); err != nil || !kept(got) {
+		t.Errorf("UploadFile(the longest path) did not return the file as kept (err %v)", err)
+	}
+	if got, err := st.UploadFiles(ctx, u.ID); err != nil || len(got) != 2 || !slices.ContainsFunc(got, kept) {
+		t.Errorf("UploadFiles = %d files (err %v), want two, one of them at the longest path", len(got), err)
+	}
+	if got, err := st.PartFiles(ctx, []int64{u.ID}); err != nil || len(got) != 2 || !slices.ContainsFunc(got, kept) {
+		t.Errorf("PartFiles = %d files (err %v), want two, one of them at the longest path", len(got), err)
+	}
+}
+
 // LatestPassedUpload is the upload baseline as a query: the newest
 // non-PR, gate-passing upload on the branch, older than beforeID when set
 // and off excludeCommit when set. RecentBranches names the branches of the

@@ -49,8 +49,8 @@ func (GoParser) Parse(r io.Reader) (*Profile, error) {
 		blocks := files[path]
 		if blocks == nil {
 			// Checked where a path is first seen, not on each of its lines.
-			if !validPath(path) {
-				return nil, fmt.Errorf("line %d: malformed file path %q", lineNo, path)
+			if err := checkPath(path); err != nil {
+				return nil, fmt.Errorf("line %d: %w", lineNo, err)
 			}
 			blocks = map[blockKey]*Block{}
 			files[path] = blocks

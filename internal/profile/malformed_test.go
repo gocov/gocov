@@ -16,7 +16,7 @@ var malformedReports = []struct {
 	{"a NUL byte in a Go path", "go",
 		"mode: set\na\x00.go:1.1,2.2 1 1\n", "malformed file path"},
 	{"invalid UTF-8 in an LCOV path", "lcov",
-		"TN:\nSF:\xff\xfe.js\nDA:1,1\nend_of_record\n", "malformed SF path"},
+		"TN:\nSF:\xff\xfe.js\nDA:1,1\nend_of_record\n", "SF record: malformed file path"},
 	{"a Cobertura filename that normalizes to nothing", "cobertura",
 		`<coverage><packages><package><classes><class filename="./"><lines><line number="1" hits="1"/></lines></class></classes></package></packages></coverage>`,
 		"malformed file path"},
@@ -39,6 +39,82 @@ func TestParsersRefuseWhatCannotBeKept(t *testing.T) {
 				t.Fatalf("err = %v, want one mentioning %q (profile %+v)", err, tc.wantErr, p)
 			}
 		})
+	}
+}
+
+// oneFileReports writes, in each format, a report of one covered line in
+// one file at path, for the tests that are about the path.
+var oneFileReports = map[string]func(path string) string{
+	"go":   func(path string) string { return "mode: set\n" + path + ":1.1,2.2 1 1\n" },
+	"lcov": func(path string) string { return "TN:\nSF:" + path + "\nDA:1,1\nend_of_record\n" },
+	"jacoco": func(path string) string {
+		// JaCoCo names a file in two halves, which the parser joins.
+		pkg, file, _ := strings.Cut(path, "/")
+		return `<report name="r"><package name="` + pkg + `"><sourcefile name="` + file + `"><line nr="1" mi="0" ci="1"/></sourcefile></package></report>`
+	},
+	"cobertura": func(path string) string {
+		return `<coverage><packages><package><classes><class filename="` + path + `"><lines><line number="1" hits="1"/></lines></class></classes></package></packages></coverage>`
+	},
+	"clover": func(path string) string {
+		return `<coverage clover="4"><project><file name="f" path="` + path + `"><line num="1" type="stmt" count="1"/></file></project></coverage>`
+	},
+	"simplecov": func(path string) string { return `{"RSpec":{"coverage":{"` + path + `":{"lines":[1]}}}}` },
+	"opencover": func(path string) string {
+		return `<CoverageSession><Modules><Module><Files><File uid="1" fullPath="` + path + `"/></Files><Classes><Class><Methods><Method>` +
+			`<FileRef uid="1"/><SequencePoints><SequencePoint vc="1" sl="1" el="1"/></SequencePoints></Method></Methods></Class></Classes></Module></Modules></CoverageSession>`
+	},
+	"xccov": func(path string) string {
+		return `{"` + path + `":[{"isExecutable":true,"line":1,"executionCount":1}]}`
+	},
+}
+
+// pathOfLen is a file path of n bytes, in a directory so that JaCoCo has
+// its two halves.
+func pathOfLen(n int) string {
+	return "d/" + strings.Repeat("a", n-len("d/.x")) + ".x"
+}
+
+// Every parser refuses a path past MaxPathLen, which says why, and says
+// that the path is too long; one of exactly that length is kept as it was
+// written.
+func TestParsersRefuseAPathThatIsTooLong(t *testing.T) {
+	tooLong := func(path string) string {
+		return fmt.Sprintf("file path too long: want at most %d bytes, got %d (it starts %q)", MaxPathLen, len(path), string([]rune(path)[:64]))
+	}
+	for _, format := range formats {
+		report, ok := oneFileReports[format.Name]
+		if !ok {
+			t.Errorf("%s: no report in oneFileReports", format.Name)
+			continue
+		}
+		longest, over := pathOfLen(MaxPathLen), pathOfLen(MaxPathLen+1)
+		if p, err := format.Parser.Parse(strings.NewReader(report(longest))); err != nil || len(p.Files) != 1 || p.Files[0].Path != longest {
+			t.Errorf("%s, the longest path: err = %v, want its one file kept under the path", format.Name, err)
+		}
+		if _, err := format.Parser.Parse(strings.NewReader(report(over))); err == nil || !strings.Contains(err.Error(), tooLong(over)) {
+			t.Errorf("%s, one byte over: err = %v, want one saying %q", format.Name, err, tooLong(over))
+		}
+	}
+
+	// JaCoCo's halves can each fit and be too long joined.
+	half := strings.Repeat("a", MaxPathLen/2)
+	if _, err := (JaCoCoParser{}).Parse(strings.NewReader(oneFileReports["jacoco"](half + "/" + half))); err == nil || !strings.Contains(err.Error(), "file path too long") {
+		t.Errorf("jacoco, a package and a file that fit apart: err = %v, want the joined path refused", err)
+	}
+
+	// The limit counts bytes, which no parser does for itself, so once is
+	// enough: a two-byte character makes a path of fewer characters than
+	// the limit as long as it allows, and one of as many characters a byte
+	// too long. The refusal is that and nothing else of the path.
+	parse := func(path string) (*Profile, error) {
+		return GoParser{}.Parse(strings.NewReader(oneFileReports["go"](path)))
+	}
+	fits, over := "é"+pathOfLen(MaxPathLen-2), "é"+pathOfLen(MaxPathLen-1)
+	if p, err := parse(fits); err != nil || p.Files[0].Path != fits {
+		t.Errorf("a path of %d bytes in fewer characters: err = %v, want it kept", len(fits), err)
+	}
+	if _, err := parse(over); err == nil || err.Error() != "line 2: "+tooLong(over) {
+		t.Errorf("a path of %d bytes in %d characters: err = %v, want %q", len(over), MaxPathLen, err, "line 2: "+tooLong(over))
 	}
 }
 

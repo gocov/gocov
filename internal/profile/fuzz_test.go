@@ -33,6 +33,13 @@ func FuzzParsers(f *testing.F) {
 	for _, tc := range wrappingCounts {
 		f.Add([]byte(tc.input))
 	}
+	// A path one byte too long: a mutation away from the longest kept.
+	// In the registry's order, so that a seed keeps its number.
+	for _, format := range formats {
+		if report, ok := oneFileReports[format.Name]; ok {
+			f.Add([]byte(report(pathOfLen(MaxPathLen + 1))))
+		}
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if name := Detect(data); name != "" {
 			if _, ok := Lookup(name); !ok {
@@ -71,9 +78,10 @@ func FuzzParsers(f *testing.F) {
 }
 
 // checkProfile holds a profile to what the model promises whoever reads
-// it: files in path order, each once, under a path a text column can store;
-// blocks in the order a merge leaves them, on plausible lines, with counts
-// that are not negative; and totals that add up.
+// it: files in path order, each once, under a path a text column can store
+// and the key the store files it under can hold (MaxPathLen); blocks in
+// the order a merge leaves them, on plausible lines, with counts that are
+// not negative; and totals that add up.
 func checkProfile(t *testing.T, what string, p *Profile) {
 	t.Helper()
 	if p == nil {
@@ -85,6 +93,8 @@ func checkProfile(t *testing.T, what string, p *Profile) {
 			t.Fatalf("%s: a file with no path", what)
 		case !text.Storable(file.Path):
 			t.Fatalf("%s: path %q is not text a database can store", what, file.Path)
+		case len(file.Path) > MaxPathLen:
+			t.Fatalf("%s: a path of %d bytes, where the store keeps at most %d: %.80q", what, len(file.Path), MaxPathLen, file.Path)
 		case i > 0 && p.Files[i-1].Path >= file.Path:
 			t.Fatalf("%s: files out of order or repeated: %q then %q", what, p.Files[i-1].Path, file.Path)
 		case !Canonical(file.Blocks):

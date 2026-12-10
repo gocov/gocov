@@ -366,7 +366,10 @@ type CommitReport struct {
 }
 
 // UploadFile is per-file coverage within an upload. Blocks keep the full
-// normalized block data so diff coverage can be computed later.
+// normalized block data so diff coverage can be computed later. UploadID
+// and Path are the key a store keeps it under, so the parsers let no Path
+// past profile.MaxPathLen bytes through; a row stored before they had the
+// limit may hold a longer one.
 type UploadFile struct {
 	UploadID     int64
 	Path         string

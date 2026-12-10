@@ -5,6 +5,7 @@ package profile
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -133,12 +134,32 @@ func Detect(data []byte) string {
 	return ""
 }
 
-// validPath reports whether a report's file path is one the pipeline can
-// keep: not empty, and text a database column holds, which a NUL byte and
-// invalid UTF-8 are not. A parser refuses a report with any other path, so
-// the upload is answered as malformed rather than failing at the store.
-func validPath(p string) bool {
-	return p != "" && text.Storable(p)
+// MaxPathLen is the longest file path, in bytes, a report may name. The
+// path is part of the key a store keeps the file under (upload_files'
+// primary key), which bounds it for the reason store.MaxBranchLen gives.
+// The limit is as long as a path macOS takes at all (PATH_MAX), so no
+// file a build measures comes near it, and well inside the key; Linux's
+// PATH_MAX of 4096 would not be. Declared here and not in the store
+// because the store imports this package.
+const MaxPathLen = 1024
+
+// checkPath says what keeps the pipeline from storing a report's file
+// path, or nil: a path has to be there, to be text a database column holds
+// — which a NUL byte and invalid UTF-8 are not — and to be no longer than
+// MaxPathLen. A parser refuses a report with any other path, so the upload
+// is answered as malformed rather than failing at the store. It is asked
+// about a path as the profile will carry it, after a parser has trimmed,
+// normalized or joined it: two halves that each fit can be too long whole.
+func checkPath(p string) error {
+	switch {
+	case len(p) > MaxPathLen:
+		// Its start is enough to find the file by, and the path may be
+		// megabytes long.
+		return fmt.Errorf("file path too long: want at most %d bytes, got %d (it starts %.64q)", MaxPathLen, len(p), p)
+	case p == "" || !text.Storable(p):
+		return fmt.Errorf("malformed file path %q", p)
+	}
+	return nil
 }
 
 // addHits sums two hit counts without wrapping. A report merged from many
