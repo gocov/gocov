@@ -14,7 +14,6 @@ import (
 	blobmem "github.com/gocov/gocov/internal/blobstore/memory"
 	"github.com/gocov/gocov/internal/forge"
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
-	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/store"
 	storemem "github.com/gocov/gocov/internal/store/memory"
 )
@@ -28,8 +27,8 @@ type fakeGitHubApp struct {
 	accounts    map[int64]string
 	installURL  string
 	forgeCalls  []int64
-	verify      func(installationID int64, claim github.RunClaim) error
-	verifyCalls []github.RunClaim
+	verify      func(installationID int64, claim forge.RunClaim) error
+	verifyCalls []forge.RunClaim
 }
 
 func (f *fakeGitHubApp) ForgeClient(_ context.Context, id int64) (forge.Forge, error) {
@@ -54,7 +53,7 @@ func (f *fakeGitHubApp) InstallURL(context.Context) (string, error) {
 	return f.installURL, nil
 }
 
-func (f *fakeGitHubApp) VerifyRunClaim(_ context.Context, installationID int64, claim github.RunClaim) error {
+func (f *fakeGitHubApp) VerifyRunClaim(_ context.Context, installationID int64, claim forge.RunClaim) error {
 	f.verifyCalls = append(f.verifyCalls, claim)
 	if f.verify == nil {
 		return nil

@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/gocov/gocov/internal/forge"
-	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/store"
 )
 
@@ -87,7 +86,7 @@ const maxClaimVerdicts = 10_000
 // claim naming a real run with a wrong SHA must not shut that run out.
 type claimVerdicts struct {
 	mu sync.Mutex
-	m  map[github.RunClaim]claimVerdict
+	m  map[forge.RunClaim]claimVerdict
 }
 
 type claimVerdict struct {
@@ -96,11 +95,11 @@ type claimVerdict struct {
 }
 
 func newClaimVerdicts() *claimVerdicts {
-	return &claimVerdicts{m: map[github.RunClaim]claimVerdict{}}
+	return &claimVerdicts{m: map[forge.RunClaim]claimVerdict{}}
 }
 
 // get returns the remembered verdict for the claim, if one is still fresh.
-func (c *claimVerdicts) get(claim github.RunClaim, now time.Time) (claimVerdict, bool) {
+func (c *claimVerdicts) get(claim forge.RunClaim, now time.Time) (claimVerdict, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	v, ok := c.m[claim]
@@ -111,7 +110,7 @@ func (c *claimVerdicts) get(claim github.RunClaim, now time.Time) (claimVerdict,
 }
 
 // put remembers a definitive verdict for the claim.
-func (c *claimVerdicts) put(claim github.RunClaim, rejected string, now time.Time) {
+func (c *claimVerdicts) put(claim forge.RunClaim, rejected string, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.m) >= maxClaimVerdicts {
@@ -151,7 +150,7 @@ func (s *Server) authTokenless(w http.ResponseWriter, r *http.Request) (*tokenle
 		return nil, nil, false
 	}
 
-	claim := github.RunClaim{
+	claim := forge.RunClaim{
 		RepoSlug: r.FormValue("repo"),
 		HeadSHA:  r.FormValue("commit"),
 		HeadRepo: r.FormValue("head_repo"),
@@ -218,7 +217,7 @@ func (s *Server) authTokenless(w http.ResponseWriter, r *http.Request) (*tokenle
 	}
 
 	err = s.forges.VerifyGitHubRunClaim(ctx, ws, claim)
-	switch rejected, definitive := errors.AsType[*github.ClaimRejectedError](err); {
+	switch rejected, definitive := errors.AsType[*forge.ClaimRejectedError](err); {
 	case err == nil:
 		s.claimVerdicts.put(claim, "", now)
 	case definitive:

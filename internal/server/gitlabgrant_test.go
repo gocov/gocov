@@ -12,7 +12,6 @@ import (
 	blobmem "github.com/gocov/gocov/internal/blobstore/memory"
 	"github.com/gocov/gocov/internal/forge"
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
-	"github.com/gocov/gocov/internal/forge/gitlab"
 	"github.com/gocov/gocov/internal/store"
 	storemem "github.com/gocov/gocov/internal/store/memory"
 )
@@ -34,19 +33,19 @@ func (f *fakeGLConnect) AuthorizeURL(state, redirectURI string) string {
 		"&redirect_uri=" + url.QueryEscape(redirectURI) + "&scope=api"
 }
 
-func (f *fakeGLConnect) Exchange(_ context.Context, code, _ string) (*gitlab.Grant, error) {
+func (f *fakeGLConnect) Exchange(_ context.Context, code, _ string) (*forge.Grant, error) {
 	f.exchanged = append(f.exchanged, code)
-	return &gitlab.Grant{Account: "covbot", AccessToken: "at-0", RefreshToken: "rt-0", TTL: 2 * time.Hour}, nil
+	return &forge.Grant{Account: "covbot", AccessToken: "at-0", RefreshToken: "rt-0", TTL: 2 * time.Hour}, nil
 }
 
-func (f *fakeGLConnect) Refresh(_ context.Context, refreshToken, redirectURI string) (*gitlab.Grant, error) {
+func (f *fakeGLConnect) Refresh(_ context.Context, refreshToken, redirectURI string) (*forge.Grant, error) {
 	f.refreshCalls = append(f.refreshCalls, refreshToken)
 	f.redirectURIs = append(f.redirectURIs, redirectURI)
 	if f.refreshErr != nil {
 		return nil, f.refreshErr
 	}
 	f.refreshSeq++
-	return &gitlab.Grant{
+	return &forge.Grant{
 		AccessToken:  fmt.Sprintf("at-%d", f.refreshSeq),
 		RefreshToken: fmt.Sprintf("rt-%d", f.refreshSeq),
 		TTL:          2 * time.Hour,

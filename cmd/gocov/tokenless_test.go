@@ -11,7 +11,6 @@ import (
 	blobmem "github.com/gocov/gocov/internal/blobstore/memory"
 	"github.com/gocov/gocov/internal/forge"
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
-	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/server"
 	"github.com/gocov/gocov/internal/store"
 	storemem "github.com/gocov/gocov/internal/store/memory"
@@ -88,7 +87,7 @@ func (fakeApp) InstallationAccount(context.Context, int64) (string, error) {
 	return "acme", nil
 }
 func (fakeApp) InstallURL(context.Context) (string, error) { return "", nil }
-func (fakeApp) VerifyRunClaim(context.Context, int64, github.RunClaim) error {
+func (fakeApp) VerifyRunClaim(context.Context, int64, forge.RunClaim) error {
 	return nil
 }
 

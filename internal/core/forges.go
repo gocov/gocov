@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/gocov/gocov/internal/forge"
-	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/store"
 )
 
@@ -139,9 +138,9 @@ type GitHubApp interface {
 	// VerifyRunClaim checks a tokenless upload's claim against GitHub,
 	// authenticated as the installation: repo public, workflow run real
 	// and in progress, PR open at the claimed head. A
-	// *github.ClaimRejectedError is a definitive verdict; any other
+	// *forge.ClaimRejectedError is a definitive verdict; any other
 	// error is transient.
-	VerifyRunClaim(ctx context.Context, installationID int64, claim github.RunClaim) error
+	VerifyRunClaim(ctx context.Context, installationID int64, claim forge.RunClaim) error
 }
 
 // tokenLeeway retires cached access tokens before their 2h expiry.
@@ -293,7 +292,7 @@ func (f *Forges) installationForge(ctx context.Context, ws *store.Workspace, for
 // installationForge: a refused mint marks the connection broken (lazy
 // uninstall detection) — the caller still sees the error, because
 // unlike a forge push, tokenless authentication cannot degrade.
-func (f *Forges) VerifyGitHubRunClaim(ctx context.Context, ws *store.Workspace, claim github.RunClaim) error {
+func (f *Forges) VerifyGitHubRunClaim(ctx context.Context, ws *store.Workspace, claim forge.RunClaim) error {
 	err := f.GitHubApp.VerifyRunClaim(ctx, ws.GitHubInstallationID, claim)
 	if errors.Is(err, forge.ErrCredentialsRevoked) {
 		f.markAppBroken(ctx, ws, err)

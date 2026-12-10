@@ -10,9 +10,7 @@ import (
 	"time"
 
 	"github.com/gocov/gocov/internal/forge"
-	bbforge "github.com/gocov/gocov/internal/forge/bitbucket"
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
-	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/store"
 	storemem "github.com/gocov/gocov/internal/store/memory"
 )
@@ -30,10 +28,10 @@ type fakeBB struct {
 func (f *fakeBB) AuthorizeURL(state, redirectURI string) string {
 	return "https://bb.example/authorize"
 }
-func (f *fakeBB) Exchange(ctx context.Context, code, redirectURI string) (*bbforge.Grant, error) {
+func (f *fakeBB) Exchange(ctx context.Context, code, redirectURI string) (*forge.Grant, error) {
 	return nil, errors.New("not used")
 }
-func (f *fakeBB) Refresh(ctx context.Context, refreshToken, redirectURI string) (*bbforge.Grant, error) {
+func (f *fakeBB) Refresh(ctx context.Context, refreshToken, redirectURI string) (*forge.Grant, error) {
 	f.refreshes++
 	if f.err != nil {
 		return nil, f.err
@@ -43,7 +41,7 @@ func (f *fakeBB) Refresh(ctx context.Context, refreshToken, redirectURI string) 
 		ttl = time.Hour
 	}
 	// Bitbucket rotates the refresh token on every use.
-	return &bbforge.Grant{Account: "covbot", AccessToken: "at-1", RefreshToken: "rt-next", TTL: ttl}, nil
+	return &forge.Grant{Account: "covbot", AccessToken: "at-1", RefreshToken: "rt-next", TTL: ttl}, nil
 }
 func (f *fakeBB) ForgeClient(accessToken string) forge.Forge { return f.client }
 
@@ -346,7 +344,7 @@ func (a *rotatingApp) ForgeClient(ctx context.Context, _ int64) (forge.Forge, er
 }
 func (a *rotatingApp) InstallationAccount(context.Context, int64) (string, error) { return "acme", nil }
 func (a *rotatingApp) InstallURL(context.Context) (string, error)                 { return "", nil }
-func (a *rotatingApp) VerifyRunClaim(context.Context, int64, github.RunClaim) error {
+func (a *rotatingApp) VerifyRunClaim(context.Context, int64, forge.RunClaim) error {
 	return nil
 }
 

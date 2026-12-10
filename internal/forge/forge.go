@@ -1,6 +1,8 @@
 // Package forge abstracts VCS-host integrations: Bitbucket, GitHub and
 // GitLab each implement Forge in their own subpackage. No forge-specific
-// types or URLs may leak out of the concrete implementations.
+// types or URLs may leak out of the concrete implementations, and a test
+// holds the code to it: apart from the server's wiring, nothing imports
+// them (TestOnlyWiringImportsConcreteForges).
 package forge
 
 import (
@@ -62,6 +64,34 @@ type Grant struct {
 	RefreshToken string
 	// TTL is how long the access token lives.
 	TTL time.Duration
+}
+
+// RunClaim is what a tokenless upload asserts about itself: "I am run
+// RunID, attempt RunAttempt, of a pull-request build on RepoSlug, building
+// pull request PRNumber at HeadSHA from the fork HeadRepo". RepoSlug is the
+// upstream repo the upload targets, HeadRepo the fork the PR head lives on,
+// and HeadSHA the PR head commit — never a throwaway merge commit. The
+// forge whose CI issued the run verifies the claim; the type lives here so
+// that the code passing a claim along imports no forge implementation.
+type RunClaim struct {
+	RepoSlug   string
+	RunID      int64
+	RunAttempt int64
+	PRNumber   int64
+	HeadSHA    string
+	HeadRepo   string
+}
+
+// ClaimRejectedError is a definitive verification failure of a RunClaim:
+// the forge was reached and the claim did not hold up. Reason is safe to
+// show the uploader — a rejection is never silent. Any other error from a
+// verification is transient (network, a forge 5xx) and worth retrying.
+type ClaimRejectedError struct {
+	Reason string
+}
+
+func (e *ClaimRejectedError) Error() string {
+	return "forge: tokenless claim rejected: " + e.Reason
 }
 
 // Repo visibility values, mapped by each implementation from its native
