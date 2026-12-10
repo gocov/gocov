@@ -158,8 +158,8 @@ test("a first upload has no base, no diff and no baseline note", async () => {
 test("a fork upload says it was not verified by a token, and why", async () => {
   show(upload({ upload: { ...upload().upload, tokenless: true } }));
 
-  expect(await screen.findByText("unverified contributor upload")).toBeInTheDocument();
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/authenticated by verifying the workflow run/);
+  const chip = await screen.findByRole("button", { name: "unverified contributor upload" });
+  expect(chip).toHaveAccessibleDescription(/authenticated by verifying the workflow run/);
 });
 
 test("a commit uploaded in parts links the upload alone to every part merged", async () => {

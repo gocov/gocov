@@ -421,7 +421,7 @@ export default function ComponentsPage() {
         </Spec>
         <Spec caption="on an icon">
           <Tooltip text="This repository has no gate configured.">
-            <Icon name="info" size={16} />
+            <Icon name="info" size={16} label="No gate" />
           </Tooltip>
         </Spec>
       </Demo>
