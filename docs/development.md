@@ -19,6 +19,19 @@ GOCOV_TEST_DATABASE_URL=postgres://gocov:gocov@localhost:5433/gocov go test ./..
 docker stop gocov-test-db
 ```
 
+The parsers read whatever a CI job posts, so each has a fuzz test: the eight coverage formats share one
+(`FuzzParsers`), the JUnit reader has its own (`FuzzParse`). Their seeds run with the ordinary tests. To search for
+new inputs, run one target at a time:
+
+```sh
+go test ./internal/profile -run '^$' -fuzz FuzzParsers -fuzztime 1m -fuzzminimizetime 1x
+go test ./internal/junit -run '^$' -fuzz FuzzParse -fuzztime 1m -fuzzminimizetime 1x
+```
+
+Keep `-fuzzminimizetime 1x`: without it, a failure found near the end of the time is still being minimized when the
+time runs out, and the run reports `PASS`. A failing input is saved under the package's `testdata/fuzz/`; fix the
+parser, then keep the input as a seed or a named test.
+
 ## Web UI
 
 The web UI is a single-page app in `web/` (Vite, React, TypeScript, React Router, TanStack Query, Vitest). It is the

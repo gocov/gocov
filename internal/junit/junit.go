@@ -147,7 +147,9 @@ func Parse(data []byte, maxCases int) ([]Case, error) {
 		case xml.EndElement:
 			switch {
 			case collect && depth == curDepth+1:
-				cur.Message = strings.TrimSpace(string(text))
+				// The limit can fall inside a character; what is left of
+				// one would not be text any more, so it goes.
+				cur.Message = strings.TrimSpace(strings.ToValidUTF8(string(text), ""))
 				collect = false
 			case cur != nil && depth == curDepth:
 				cases = append(cases, *cur)

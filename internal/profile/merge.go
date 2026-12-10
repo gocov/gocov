@@ -36,7 +36,7 @@ func Merge(profiles ...*Profile) *Profile {
 			for _, b := range f.Blocks {
 				k := key{b.StartLine, b.StartCol, b.EndLine, b.EndCol}
 				if ex, ok := blocks[k]; ok {
-					ex.Count += b.Count
+					ex.Count = addHits(ex.Count, b.Count)
 					// Identical positions describe the same statements, so
 					// NumStmts should already match; keep the larger to stay
 					// safe against a malformed input rather than trust it.

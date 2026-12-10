@@ -110,7 +110,7 @@ func (OpenCoverParser) Parse(r io.Reader) (*Profile, error) {
 						files[path] = lines
 					}
 					for ln := sp.SL; ln <= end; ln++ {
-						lines[ln] += sp.VC
+						lines[ln] = addHits(lines[ln], sp.VC)
 					}
 				}
 			}

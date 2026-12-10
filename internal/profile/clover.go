@@ -78,7 +78,7 @@ func (CloverParser) Parse(r io.Reader) (*Profile, error) {
 			if l.Count < 0 {
 				return nil, fmt.Errorf("clover: negative hit count in %s line %d", path, l.Num)
 			}
-			lines[l.Num] += l.Count
+			lines[l.Num] = addHits(lines[l.Num], l.Count)
 		}
 	}
 

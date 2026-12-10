@@ -61,7 +61,7 @@ func (CoberturaParser) Parse(r io.Reader) (*Profile, error) {
 				if l.Hits < 0 {
 					return nil, fmt.Errorf("cobertura: negative hit count in %s line %d", path, l.Number)
 				}
-				lines[l.Number] += l.Hits
+				lines[l.Number] = addHits(lines[l.Number], l.Hits)
 			}
 		}
 	}
