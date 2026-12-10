@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/hosted"
 	"github.com/gocov/gocov/internal/store"
 )
@@ -137,7 +138,7 @@ func (s *Server) handleAPIOnboarding(w http.ResponseWriter, r *http.Request) {
 	}
 	// GitHub with an App configured creates the workspace by installing the
 	// app; the token forges pick from the sign-in snapshot.
-	if s.forges.GitHubApp != nil && u.Forge == "github" {
+	if s.forges.GitHubApp != nil && u.Forge == forge.GitHub {
 		dto.Mode = "install"
 		dto.InstallURL = s.githubInstallURL(r)
 		s.writeJSON(w, dto)

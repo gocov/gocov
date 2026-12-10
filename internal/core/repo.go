@@ -34,7 +34,7 @@ const maxRepoNameSegments = 21
 // one.
 func ValidRepoName(forgeName, name string) bool {
 	segments := strings.Split(name, "/")
-	if forgeName != "gitlab" && len(segments) != 1 {
+	if forgeName != forge.GitLab && len(segments) != 1 {
 		return false
 	}
 	if len(segments) > maxRepoNameSegments {

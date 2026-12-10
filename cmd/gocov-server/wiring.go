@@ -14,6 +14,7 @@ import (
 	"github.com/gocov/gocov/internal/blobstore"
 	"github.com/gocov/gocov/internal/config"
 	"github.com/gocov/gocov/internal/core"
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/forge/bitbucket"
 	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/forge/gitlab"
@@ -108,9 +109,9 @@ func authProviders(cfg config.Server, log *slog.Logger) []auth.Provider {
 		app   config.OAuthApp
 		new   func(key, secret string) auth.Provider
 	}{
-		{"bitbucket", cfg.Bitbucket, func(k, s string) auth.Provider { return authbb.New(k, s) }},
-		{"github", cfg.GitHub, func(k, s string) auth.Provider { return authgh.New(k, s) }},
-		{"gitlab", cfg.GitLab, func(k, s string) auth.Provider { return authgl.New(k, s) }},
+		{forge.Bitbucket, cfg.Bitbucket, func(k, s string) auth.Provider { return authbb.New(k, s) }},
+		{forge.GitHub, cfg.GitHub, func(k, s string) auth.Provider { return authgh.New(k, s) }},
+		{forge.GitLab, cfg.GitLab, func(k, s string) auth.Provider { return authgl.New(k, s) }},
 	} {
 		if p.app.Configured() {
 			providers = append(providers, p.new(p.app.Key, p.app.Secret))

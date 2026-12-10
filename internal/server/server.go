@@ -20,6 +20,7 @@ import (
 	"github.com/gocov/gocov/internal/auth"
 	"github.com/gocov/gocov/internal/blobstore"
 	"github.com/gocov/gocov/internal/core"
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/mcp"
 	"github.com/gocov/gocov/internal/oidc"
 	"github.com/gocov/gocov/internal/store"
@@ -186,8 +187,8 @@ func New(cfg Config) *Server {
 	}
 
 	forges := core.NewForges(cfg.Store, log, cfg.BaseURL, cfg.GitHubApp, map[string]GrantConnect{
-		"bitbucket": cfg.BitbucketConnect,
-		"gitlab":    cfg.GitLabConnect,
+		forge.Bitbucket: cfg.BitbucketConnect,
+		forge.GitLab:    cfg.GitLabConnect,
 	})
 	s := &Server{
 		store:          cfg.Store,

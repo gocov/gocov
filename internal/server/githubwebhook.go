@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/store"
 )
 
@@ -140,7 +141,7 @@ func (s *Server) handleRepositoryEvent(ctx context.Context, p *webhookPayload) {
 		s.log.Debug("github repository event", "action", p.Action, "repo", p.Repository.FullName)
 		return
 	}
-	repo, err := s.store.RepoBySlug(ctx, "github", p.Repository.FullName)
+	repo, err := s.store.RepoBySlug(ctx, forge.GitHub, p.Repository.FullName)
 	if errors.Is(err, store.ErrNotFound) {
 		return // not a tracked repo
 	}

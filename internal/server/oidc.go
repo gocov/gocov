@@ -99,7 +99,7 @@ func bitbucketIssuerResolver(st store.Store) func(context.Context, string) (stri
 		if !ok {
 			return "", false
 		}
-		ws, err := st.WorkspaceByPrefix(ctx, "bitbucket", workspace)
+		ws, err := st.WorkspaceByPrefix(ctx, forge.Bitbucket, workspace)
 		if err != nil {
 			return "", false
 		}
@@ -114,11 +114,11 @@ func bitbucketIssuerResolver(st store.Store) func(context.Context, string) (stri
 func (s *Server) oidcForge(issuer string) string {
 	switch {
 	case issuer == gitHubActionsIssuer:
-		return "github"
+		return forge.GitHub
 	case bitbucketIssuerMatch(issuer):
-		return "bitbucket"
+		return forge.Bitbucket
 	case s.gitlabIssuers[issuer]:
-		return "gitlab"
+		return forge.GitLab
 	}
 	return ""
 }
@@ -135,13 +135,13 @@ func (s *Server) authOIDC(w http.ResponseWriter, r *http.Request) (*store.Repo, 
 		return nil, false
 	}
 	switch s.oidcForge(tok.Issuer) {
-	case "github":
+	case forge.GitHub:
 		// GitHub names the repo by slug in the token itself.
-		return s.oidcResolveBySlug(w, r, tok.Claim("repository"), "github")
-	case "gitlab":
+		return s.oidcResolveBySlug(w, r, tok.Claim("repository"), forge.GitHub)
+	case forge.GitLab:
 		// GitLab names the project by its full path — the slug.
-		return s.oidcResolveBySlug(w, r, tok.Claim("project_path"), "gitlab")
-	case "bitbucket":
+		return s.oidcResolveBySlug(w, r, tok.Claim("project_path"), forge.GitLab)
+	case forge.Bitbucket:
 		return s.oidcResolveBitbucket(w, r, tok)
 	default:
 		httpError(w, http.StatusForbidden, "oidc_invalid_token: unsupported OIDC issuer")
@@ -221,7 +221,7 @@ func (s *Server) oidcResolveBitbucket(w http.ResponseWriter, r *http.Request, to
 		httpError(w, http.StatusBadRequest, "Bitbucket OIDC uploads require the repo field")
 		return nil, false
 	}
-	repo, ws, ok := s.oidcLookup(w, r, slug, "bitbucket")
+	repo, ws, ok := s.oidcLookup(w, r, slug, forge.Bitbucket)
 	if !ok {
 		return nil, false
 	}
@@ -245,7 +245,7 @@ func (s *Server) oidcResolveBitbucket(w http.ResponseWriter, r *http.Request, to
 	// connection, so — like the fork-PR path (tokenless.go) — rate-limit it
 	// per repo before making it: a valid token replayed with a victim's slug
 	// must not be able to hammer that workspace's Bitbucket connection.
-	if !s.tokenless.allow("bitbucket", slug, time.Now()) {
+	if !s.tokenless.allow(forge.Bitbucket, slug, time.Now()) {
 		httpError(w, http.StatusTooManyRequests, "OIDC upload rate limit reached for %s; try again later", slug)
 		return nil, false
 	}
@@ -255,7 +255,7 @@ func (s *Server) oidcResolveBitbucket(w http.ResponseWriter, r *http.Request, to
 	// An untracked slug is verified through the workspace it would be
 	// registered under — and registered only once the binding holds, so a
 	// token replayed with a victim's slug cannot leave a repo row behind.
-	fg := s.forges.Connected(ctx, ws, "bitbucket")
+	fg := s.forges.Connected(ctx, ws, forge.Bitbucket)
 	if fg == nil {
 		// Connected on paper (oidcLookup checked) but no client: the grant
 		// failed to refresh just now, and was marked broken if revoked.
@@ -284,7 +284,7 @@ func (s *Server) oidcResolveBitbucket(w http.ResponseWriter, r *http.Request, to
 			return nil, false
 		}
 	}
-	s.log.Info("oidc upload verified", "repo", repo.Slug, "forge", "bitbucket")
+	s.log.Info("oidc upload verified", "repo", repo.Slug, "forge", forge.Bitbucket)
 	return repo, true
 }
 
@@ -327,7 +327,7 @@ func (s *Server) oidcLookup(w http.ResponseWriter, r *http.Request, slug, forgeN
 }
 
 // oidcForgeNames spells the forges in the refusals the CLI prints.
-var oidcForgeNames = map[string]string{"github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket"}
+var oidcForgeNames = map[string]string{forge.GitHub: "GitHub", forge.GitLab: "GitLab", forge.Bitbucket: "Bitbucket"}
 
 // oidcRegisterRepo registers a forge-verified slug under its workspace,
 // with the same naming rules and forge existence check a workspace

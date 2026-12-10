@@ -215,9 +215,9 @@ func (s *Server) oidcGrantsRead(w http.ResponseWriter, r *http.Request, repo *st
 		return false, true
 	}
 	switch forgeName {
-	case "github":
+	case forge.GitHub:
 		return tok.Claim("repository") == repo.Slug, true
-	case "gitlab":
+	case forge.GitLab:
 		return tok.Claim("project_path") == repo.Slug, true
 	}
 	// Bitbucket names the repo by UUID only: ask Bitbucket, through the
@@ -228,20 +228,20 @@ func (s *Server) oidcGrantsRead(w http.ResponseWriter, r *http.Request, repo *st
 		return false, true
 	}
 	ctx := r.Context()
-	ws := s.forges.WorkspaceFor(ctx, repo.Slug, "bitbucket")
+	ws := s.forges.WorkspaceFor(ctx, repo.Slug, forge.Bitbucket)
 	if ws != nil && !bitbucketTokenFromWorkspace(tok, ws) {
 		// Another workspace's token: it cannot name this repo, and must
 		// neither make this workspace's connection answer for it nor
 		// spend this repo's rate-limit budget.
 		return false, true
 	}
-	if !s.tokenless.allow("bitbucket", repo.Slug, time.Now()) {
+	if !s.tokenless.allow(forge.Bitbucket, repo.Slug, time.Now()) {
 		httpError(w, http.StatusTooManyRequests, "OIDC rate limit reached for %s; try again later", repo.Slug)
 		return false, false
 	}
 	var fg forge.Forge
 	if ws != nil {
-		fg = s.forges.Connected(ctx, ws, "bitbucket")
+		fg = s.forges.Connected(ctx, ws, forge.Bitbucket)
 	}
 	if fg == nil {
 		httpError(w, http.StatusForbidden, "oidc_not_connected: OIDC reads for %s need its workspace connected to Bitbucket; read with the token instead", repo.Slug)

@@ -12,6 +12,16 @@ import (
 	"time"
 )
 
+// The forges gocov knows, by the name each goes by wherever a forge is
+// named: a repo's, a workspace's and a user's Forge, a sign-in provider's
+// Name, the {forge} segment of a URL. The values are stored and linked to,
+// so they never change.
+const (
+	Bitbucket = "bitbucket"
+	GitHub    = "github"
+	GitLab    = "gitlab"
+)
+
 // MaxDiffBytes bounds the PR or MR diff a forge client fetches; a larger
 // diff is an error rather than a silently truncated one.
 const MaxDiffBytes = 32 << 20

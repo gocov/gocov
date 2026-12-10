@@ -11,6 +11,7 @@ import (
 	"io"
 
 	"github.com/gocov/gocov/internal/config"
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/mcp"
 	"github.com/gocov/gocov/internal/readapi"
 )
@@ -26,7 +27,7 @@ import (
 var getReportSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"forge":  map[string]any{"type": "string", "enum": []string{"github", "gitlab", "bitbucket"}, "description": "the forge the repo lives on (default: detected)"},
+		"forge":  map[string]any{"type": "string", "enum": []string{forge.GitHub, forge.GitLab, forge.Bitbucket}, "description": "the forge the repo lives on (default: detected)"},
 		"repo":   map[string]any{"type": "string", "description": "repo slug, workspace/repo (default: detected)"},
 		"commit": map[string]any{"type": "string", "description": "commit SHA (default: the checked-out commit)"},
 		"branch": map[string]any{"type": "string", "description": "read the newest report on this branch instead of one commit"},
