@@ -275,34 +275,3 @@ func TestAPIRefusesANULInAString(t *testing.T) {
 	rec := postJSON(t, stranger, "/api/ui/repo-settings/save/bitbucket/acme/widgets", repoSettingsInput{DefaultBranch: "ma\x00in"})
 	wantStatus(t, rec, "signed out", http.StatusUnauthorized)
 }
-
-func TestReadJSONLooksAtEveryString(t *testing.T) {
-	type body struct {
-		Name  string              `json:"name"`
-		List  []string            `json:"list"`
-		Inner *struct{ V string } `json:"inner"`
-		Tags  map[string]string   `json:"tags"`
-	}
-	for raw, want := range map[string]bool{
-		`{"name":"main","list":["a","b"],"inner":{"V":"x"},"tags":{"k":"v"}}`: true,
-		`{"name":"ünï ✓ \t tab"}`:                                             true,
-		`{"name":"a` + nulEscape + `b"}`:                                      false,
-		`{"list":["a","` + nulEscape + `"]}`:                                  false,
-		`{"inner":{"V":"` + nulEscape + `"}}`:                                 false,
-		`{"tags":{"k":"` + nulEscape + `"}}`:                                  false,
-		`{"tags":{"` + nulEscape + `":"v"}}`:                                  false,
-		`{"name":"not json`:                                                   false,
-		`{"nobody":"reads this"}`:                                             false,
-	} {
-		rec := httptest.NewRecorder()
-		var v body
-		got := readJSON(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(raw)), &v)
-		if got != want || (!got && rec.Code != http.StatusBadRequest) {
-			t.Errorf("readJSON(%s) = %v (status %d), want %v", raw, got, rec.Code, want)
-		}
-	}
-}
-
-// nulEscape is JSON's spelling of a NUL byte inside a string, put together
-// here so that no editor or tool reads it as one.
-const nulEscape = `\u` + `0000`

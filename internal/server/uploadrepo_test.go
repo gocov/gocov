@@ -268,9 +268,7 @@ func TestATokenThatIsNotTextIsNoToken(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "invalid token") {
 			t.Errorf("upload with the token %q: status = %d, body = %s", token, rec.Code, rec.Body)
 		}
-		body, contentType := multipartFiles(t, map[string]string{"commit": "c1"},
-			postedFile{"reports", "junit.xml", `<testsuite><testcase name="a"/></testsuite>`})
-		rec = postMultipart(f, "/api/v1/test-results", token, body, contentType)
+		rec = postTestResults(t, f, token, map[string]string{"commit": "c1"}, report(junitReport))
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("test results with the token %q: status = %d, body = %s", token, rec.Code, rec.Body)
 		}

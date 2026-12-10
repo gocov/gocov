@@ -20,8 +20,7 @@ import (
 // error.
 func callMCP(t *testing.T, f *fixture, token, args string) (string, bool) {
 	t.Helper()
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_report","arguments":` + args + `}}`
-	rec := postMCP(f, token, body)
+	rec := postMCP(f, token, getReportCall(args))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
@@ -37,6 +36,12 @@ func callMCP(t *testing.T, f *fixture, token, args string) (string, bool) {
 		t.Fatalf("answer %s: %v", rec.Body, err)
 	}
 	return resp.Result.Content[0].Text, resp.Result.IsError
+}
+
+// getReportCall is the message that calls get_report with the given
+// arguments, as JSON.
+func getReportCall(args string) string {
+	return `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_report","arguments":` + args + `}}`
 }
 
 // postMCP posts one message to /mcp, with the access token when one is

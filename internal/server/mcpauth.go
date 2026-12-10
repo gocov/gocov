@@ -336,9 +336,7 @@ func (s *Server) parseMCPAuthRequest(q url.Values) (req *mcpAuthRequest, errRedi
 	switch {
 	case q.Get("response_type") != "code":
 		return fail("unsupported_response_type", "only response_type=code is supported")
-	case req.challenge == "" || !text.Storable(req.challenge) || q.Get("code_challenge_method") != "S256":
-		// The challenge is kept with the code: one that is not text is no
-		// S256 challenge, and no row.
+	case req.challenge == "" || q.Get("code_challenge_method") != "S256":
 		return fail("invalid_request", "PKCE with code_challenge_method=S256 is required")
 	case !s.mcpResourceAccepted(q.Get("resource")):
 		return fail("invalid_target", "this server issues tokens for "+s.mcpResource()+" only")
@@ -439,8 +437,11 @@ func (s *Server) handleAPIMCPApprove(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
+	// The query rode here inside a JSON string, so its escapes are resolved
+	// only now, and can spell what the consent page's own URL could not
+	// have carried (ServeHTTP): the challenge is kept with the code.
 	q, err := url.ParseQuery(strings.TrimPrefix(body.Query, "?"))
-	if err != nil {
+	if _, notText := text.Unstorable(q); err != nil || notText {
 		invalid(w, "This sign-in link is not one gocov issued, or it was changed on the way.")
 		return
 	}
@@ -473,7 +474,10 @@ func (s *Server) handleAPIMCPApprove(w http.ResponseWriter, r *http.Request) {
 // with the PKCE verifier its challenge was made from, for an access token.
 func (s *Server) handleMCPToken(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAPIBody)
-	if err := r.ParseForm(); err != nil {
+	// A form body is the one place besides the upload's where escapes are
+	// resolved after ServeHTTP has looked at the URL.
+	err := r.ParseForm()
+	if _, notText := text.Unstorable(r.PostForm); err != nil || notText {
 		s.oauthError(w, http.StatusBadRequest, "invalid_request", "malformed request")
 		return
 	}

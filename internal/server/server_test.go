@@ -327,36 +327,16 @@ func TestNotFoundPage(t *testing.T) {
 func TestURLThatIsNotTextIsMalformed(t *testing.T) {
 	open := newFixture(t, nil)
 	walled, sess := newWorkspaceFixture(t, true)
-	up := &store.Upload{RepoID: open.repo.ID, CommitSHA: "c1", Branch: "main", Format: "go"}
-	if err := open.store.CreateUpload(t.Context(), up, []*store.UploadFile{{Path: "a.go"}}); err != nil {
-		t.Fatal(err)
-	}
-	const nul, notUTF8 = "%00", "%ff"
+	// The check is one, ahead of every route (FuzzRequestText sends the
+	// same bytes down each of them): a path value and a query value, on a
+	// route anyone may read and on one behind sign-in, escaped and raw.
 	var targets []string
-	for _, bad := range []string{nul, notUTF8, "\xff"} {
+	for _, bad := range []string{"%00", "%ff", "\xff"} {
 		targets = append(targets,
-			// Path values: the forge, a slug, a workspace prefix, a file's path.
 			"/badge/bitbucket/acme/wid"+bad+"gets.svg",
-			"/badge/bit"+bad+"bucket/acme/widgets.svg",
-			"/api/v1/reports/bitbucket/acme/wid"+bad+"gets",
 			"/repos/bitbucket/acme/wid"+bad+"gets",
-			"/api/ui/repos/bitbucket/acme/wid"+bad+"gets",
-			"/api/ui/repo-uploads/bitbucket/acme/wid"+bad+"gets",
-			"/api/ui/repo-settings/bitbucket/acme/wid"+bad+"gets",
-			"/api/ui/workspace-settings/bitbucket/ac"+bad+"me",
-			"/w/bitbucket/ac"+bad+"me",
-			"/workspaces/bitbucket/ac"+bad+"me",
-			"/workspace-connect/bitbucket/ac"+bad+"me",
-			"/uploads/1/files/a"+bad+".go",
-			"/api/ui/uploads/1/files/a"+bad+".go",
-			// Query parameters.
-			"/api/v1/reports/bitbucket/acme/widgets?commit="+bad,
 			"/api/v1/reports/bitbucket/acme/widgets?branch="+bad,
-			"/api/v1/reports/bitbucket/acme/widgets?commit=c1&pr_id="+bad,
-			"/api/ui/repos/bitbucket/acme/widgets?branch="+bad,
 			"/api/ui/repo-uploads/bitbucket/acme/widgets?branch="+bad,
-			"/api/ui/dashboard?ws="+bad,
-			"/login?next="+bad,
 		)
 	}
 	for _, target := range targets {
@@ -381,7 +361,6 @@ func TestURLThatIsNotTextIsMalformed(t *testing.T) {
 		"/badge/bitbucket/acme/wïdgets.svg":                            http.StatusNotFound,
 		"/api/v1/reports/bitbucket/acme/widgets?branch=fe%C3%A2ture/✓": http.StatusNotFound,
 		"/api/ui/repo-uploads/bitbucket/acme/widgets?branch=%E2%9C%93": http.StatusOK,
-		"/api/ui/uploads/1/files/caf%C3%A9.go":                         http.StatusNotFound,
 		"/repos/bitbucket/acme/widgets?branch=a%20b%0Ac":               http.StatusOK,
 	} {
 		if rec := get(open, target); rec.Code != want {
@@ -443,9 +422,8 @@ func FuzzRequestText(f *testing.F) {
 		check("an upload of the commit", doUpload(t, fx, "secret-token", map[string]string{"commit": s, "part": s, "format": s, "ignore": s}, testProfile))
 		check("an upload with the token", doUpload(t, fx, s, map[string]string{"commit": "c1"}, testProfile))
 		check("an upload with no token", doUpload(t, fx, "", map[string]string{"commit": "c1", "repo": s, "run_id": "7", "run_attempt": "1", "pr_id": "3", "head_repo": s}, testProfile))
-		body, contentType := multipartFiles(t, map[string]string{"commit": "c1", "branch": s, "pr_id": s},
-			postedFile{"reports", s, `<testsuite><testcase name="a"/></testsuite>`})
-		check("test results", postMultipart(fx, "/api/v1/test-results", "secret-token", body, contentType))
+		check("test results", postTestResults(t, fx, "secret-token", map[string]string{"commit": "c1", "branch": s, "pr_id": s},
+			postedFile{"reports", s, junitReport}))
 
 		tok := strangerToken(t, fx)
 		for _, args := range []map[string]string{
@@ -459,8 +437,7 @@ func FuzzRequestText(f *testing.F) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_report","arguments":` + string(raw) + `}}`
-			check("get_report "+string(raw), postMCP(fx, tok, call))
+			check("get_report "+string(raw), postMCP(fx, tok, getReportCall(string(raw))))
 		}
 	})
 }

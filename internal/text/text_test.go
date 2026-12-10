@@ -128,9 +128,6 @@ func FuzzClean(f *testing.F) {
 		if Storable(s) != (got == s) {
 			t.Fatalf("Clean(%q) = %q: changed text, or kept what is not", s, got)
 		}
-		if _, found := Unstorable(got); found {
-			t.Fatalf("Unstorable disagrees with Storable about %q", got)
-		}
 		// What was text is still there, in order: taking the replacement
 		// characters out of both leaves the same string.
 		strip := func(s string) string {

@@ -304,23 +304,29 @@ func TestMCPClientNameIsMadeText(t *testing.T) {
 	}
 }
 
-// The PKCE challenge is kept with the code. The approval posts the
-// request's query inside a JSON string, so an escape in it is resolved
-// only once the body has been read: a challenge that is not text goes back
-// to the client as the invalid request it is, and no code is issued.
-func TestMCPChallengeThatIsNotTextIsRefused(t *testing.T) {
+// The approval posts the request's query inside a JSON string, and the
+// token endpoint takes a form: both resolve escapes after the URL has been
+// looked at, and the PKCE challenge is kept with the code. A query or a
+// form that is not text is not one this server's pages or clients send.
+func TestMCPSignInRefusesWhatIsNotText(t *testing.T) {
 	f := newPublicFixture(t, store.VisibilityPrivate, true)
 	clientID := registerMCPClient(t, f, testRedirect)
 	sess := signIn(t, f, "/")
-	for _, challenge := range []string{"abc\x00def", "\xff\xfe"} {
-		q := authorizeQuery(clientID)
-		q.Set("code_challenge", challenge)
-		rec := postJSON(t, f, "/api/ui/mcp-authorize/approve", map[string]string{"query": "?" + q.Encode()}, sess)
-		wantStatus(t, rec, "approve", http.StatusOK)
-		dto := decodeJSON[mcpConsentDTO](t, rec)
-		back, _ := url.Parse(dto.Redirect)
-		if back == nil || back.Query().Get("error") != "invalid_request" || back.Query().Get("code") != "" || dto.Refusal == "" {
-			t.Errorf("challenge %q: %+v", challenge, dto)
+	for _, bad := range []string{"abc\x00def", "\xff\xfe"} {
+		for _, field := range []string{"code_challenge", "state"} {
+			q := authorizeQuery(clientID)
+			q.Set(field, bad)
+			rec := postJSON(t, f, "/api/ui/mcp-authorize/approve", map[string]string{"query": "?" + q.Encode()}, sess)
+			if rec.Code != http.StatusUnprocessableEntity || strings.Contains(rec.Body.String(), "code=") {
+				t.Errorf("approval with %s = %q: status = %d, body = %s", field, bad, rec.Code, rec.Body)
+			}
+		}
+		// A real code, so that a verifier that got through would be the
+		// one thing wrong with the exchange.
+		back := approve(t, f, authorizeQuery(clientID), sess)
+		rec := exchange(f, codeForm(clientID, back.Query().Get("code"), testVerifier+bad))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_request") {
+			t.Errorf("exchange with a verifier ending in %q: status = %d, body = %s", bad, rec.Code, rec.Body)
 		}
 	}
 }

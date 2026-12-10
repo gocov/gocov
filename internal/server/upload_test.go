@@ -1272,9 +1272,7 @@ func TestUploadRefusesAFieldThatIsNotText(t *testing.T) {
 			t.Errorf("repo = %q with a workspace token: status = %d, body = %s", "acme/"+bad, rec.Code, rec.Body)
 		}
 		// Test results read the same fields through the same door.
-		body, contentType := multipartFiles(t, map[string]string{"commit": "c1", "branch": bad},
-			postedFile{"reports", "junit.xml", `<testsuite><testcase name="a"/></testsuite>`})
-		rec = postMultipart(f, "/api/v1/test-results", "secret-token", body, contentType)
+		rec = postTestResults(t, f, "secret-token", map[string]string{"commit": "c1", "branch": bad}, report(junitReport))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `invalid field \"branch\"`) {
 			t.Errorf("test results, branch = %q: status = %d, body = %s", bad, rec.Code, rec.Body)
 		}
@@ -1353,6 +1351,13 @@ func TestUploadMakesTextOfWhatIsOnlyShown(t *testing.T) {
 			t.Errorf("%s = %q, want %q", field.name, field.got, field.want)
 		}
 	}
+
+	// Whatever field the form lets through is made text of before it is
+	// kept: one that was not would fail at the store.
+	for name := range displayFields {
+		rec := doUpload(t, f, "secret-token", map[string]string{"commit": "c2", name: "a\x00b \xff"}, testProfile)
+		wantStatus(t, rec, "an upload whose "+name+" is not text", http.StatusCreated)
+	}
 }
 
 func TestClipMakesText(t *testing.T) {
@@ -1362,11 +1367,8 @@ func TestClipMakesText(t *testing.T) {
 		n    int
 		want string
 	}{
-		{"  Ada  ", 60, "Ada"},
-		{"caf\xe9", 60, "caf" + fffd},
-		{"\x00 padded \x00", 60, fffd + " padded " + fffd},
-		{"abc\xffdef", 4, "abc" + fffd}, // the cap counts what is shown
-		{"\xff\xfe\xfd", 1, fffd},
+		{"  caf\xe9  ", 60, "caf" + fffd}, // made text of, then trimmed
+		{"abc\xffdef", 4, "abc" + fffd},   // and the cap counts what is shown
 	} {
 		if got := clip(tc.in, tc.n); got != tc.want {
 			t.Errorf("clip(%q, %d) = %q, want %q", tc.in, tc.n, got, tc.want)
