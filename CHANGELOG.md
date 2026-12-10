@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.45.1](https://github.com/gocov/gocov/compare/v0.45.0...v0.45.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **cli:** detect the forge from the remote's host, not anywhere in its URL ([#337](https://github.com/gocov/gocov/issues/337)) ([23faca3](https://github.com/gocov/gocov/commit/23faca3ba822a1d4559bbdf570670c03ac767249))
+* **profile:** bound a parser's error, which repeated megabytes of the report it refused ([#348](https://github.com/gocov/gocov/issues/348)) ([61c00e2](https://github.com/gocov/gocov/commit/61c00e2d2b0ec87d680cb330581e6dcaa386e718))
+* **profile:** bound the length of a report's file path, which the store answered with a 500 ([#346](https://github.com/gocov/gocov/issues/346)) ([7ce50bb](https://github.com/gocov/gocov/commit/7ce50bb9b899ee24a206358d3a9b5f27711620f0))
+* refuse reports the store cannot hold, and fuzz the parsers that read them ([#341](https://github.com/gocov/gocov/issues/341)) ([56f1906](https://github.com/gocov/gocov/commit/56f1906e523d0c0338938b627f53946e9e8a720a))
+* **server:** answer request text the store cannot hold as malformed, not as a 500 ([#342](https://github.com/gocov/gocov/issues/342)) ([9ff68d1](https://github.com/gocov/gocov/commit/9ff68d1e91898ef5c42145f0eb2c37d53bd311b9))
+* **server:** bound the answer to a refused upload, which repeated megabytes of the request ([#352](https://github.com/gocov/gocov/issues/352)) ([4812372](https://github.com/gocov/gocov/commit/4812372827c295f8b3bd28a9eddff3e18fc995a9))
+* **server:** bound the uploads page and a branch's length, which the store answered with a 500 ([#345](https://github.com/gocov/gocov/issues/345)) ([e1858cb](https://github.com/gocov/gocov/commit/e1858cb991cdd97089d4cef2e25956a421a7b281))
+* **web:** give the tooltip's focus stop a role and a name ([#340](https://github.com/gocov/gocov/issues/340)) ([bcdc9a1](https://github.com/gocov/gocov/commit/bcdc9a1b6352e3f02eb93d318e4d4883c1838eb4))
+* **web:** keep the tooltip on screen, hoverable, and dismissible with Escape ([#344](https://github.com/gocov/gocov/issues/344)) ([b910537](https://github.com/gocov/gocov/commit/b91053791f6748aab9aadd627ba64eacabff6e61))
+
 ## [0.45.0](https://github.com/gocov/gocov/compare/v0.44.0...v0.45.0) (2026-12-08)
 
 
