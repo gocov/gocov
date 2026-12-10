@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Button, Chip, CoverageFigure, Mono, Notice, Spinner } from "@/components/atoms";
 import { Card } from "@/components/molecules";
@@ -18,7 +18,6 @@ function useElapsed(since: number | null): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (since === null) return;
-    setNow(Date.now());
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(tick);
   }, [since]);
@@ -28,13 +27,12 @@ function useElapsed(since: number | null): number {
 /** Fires an event the first time `when` becomes true, and never again. */
 function useFiredOnce(when: boolean, event: string, props: Record<string, string>) {
   const fired = useRef(false);
-  const latest = useRef(props);
-  latest.current = props;
+  const fire = useEffectEvent(() => track(event, props));
   useEffect(() => {
     if (!when || fired.current) return;
     fired.current = true;
-    track(event, latest.current);
-  }, [when, event]);
+    fire();
+  }, [when]);
 }
 
 interface Props {

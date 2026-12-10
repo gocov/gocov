@@ -75,6 +75,7 @@ test.each([
 ])("an implausible account %j names no organization and builds no link", (ws) => {
   const out = connectOutcome("not_your_workspace", { ws, installationId: "42" });
   expect(out.message).toContain("that organization");
+  // oxlint-disable-next-line vitest/no-conditional-expect -- every string contains the empty one
   if (ws !== "") expect(out.message).not.toContain(ws);
   expect(out.actions).toEqual([{ label: "Sign in again", href: REAUTH }]);
 });

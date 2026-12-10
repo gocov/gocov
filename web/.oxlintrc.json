@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // typescript, unicorn and oxc are oxlint's defaults; the rest is what this
+  // app is made of. The react plugin carries the hooks rules.
+  "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y", "vitest"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    // A span with role="img" and a label is how a status dot or a coverage
+    // bar is named; <img> needs a source and <output> is a form result.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // Reports the table cell around a link as an unlabelled control.
+    "jsx-a11y/control-has-associated-label": "off",
+    // vi.fn() takes its type from what it is assigned to or passed as.
+    "vitest/require-mock-type-parameters": "off"
+  }
+}

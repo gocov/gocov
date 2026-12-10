@@ -129,6 +129,7 @@ test("every forge, auth mode, server mode and catalog flag builds a snippet", ()
           expect(out.code).not.toContain("gcv_");
           // The server is named exactly when the CLI cannot assume it.
           const mentionsServer = /GOCOV_SERVER|server: https/.test(out.code);
+          // oxlint-disable-next-line vitest/no-conditional-expect -- only this direction holds for every row
           if (serverImplicit) expect(mentionsServer).toBe(false);
         }
       }

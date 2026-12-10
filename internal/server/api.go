@@ -2,7 +2,8 @@
 // and writes, authenticated by the same session cookie as the pages. Unlike
 // /api/v1 it is private to the bundled UI and versioned with it — no
 // compatibility promise. Its shapes are declared once, for both sides, in
-// web/src/lib/api/types.ts.
+// web/src/lib/api/types.ts, and TestUIAPIMatchesTheWebTypes holds the DTOs
+// here to them.
 //
 // Every response is an explicit DTO. The store's rows carry upload tokens
 // and connection state, so a handler never marshals one directly: it copies

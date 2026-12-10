@@ -9,6 +9,7 @@ export function Tooltip({ text, children }: { text: string; children: ReactNode 
   const id = useId();
   return (
     <span className="Tooltip">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focus is how a keyboard reaches the hint */}
       <span className="Tooltip__anchor" tabIndex={0} aria-describedby={id}>
         {children}
       </span>

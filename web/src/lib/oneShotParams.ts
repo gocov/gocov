@@ -25,9 +25,9 @@ export function useOneShotParams<T>({ when, also = [] }: Options, read: (params:
     const next = new URLSearchParams(params);
     for (const key of [...when, ...also]) next.delete(key);
     setParams(next, { replace: true });
-    // `when` and `also` are literals at every call site, so they are not
-    // dependencies: the query string is what this follows.
-  }, [params, setParams]);
+    // `when` and `also` are new arrays on every render, so this runs after
+    // each one; it has nothing to do once the parameters are gone.
+  }, [params, setParams, when, also]);
 
   return value;
 }
