@@ -19,7 +19,6 @@ import (
 	"github.com/gocov/gocov/internal/config"
 	"github.com/gocov/gocov/internal/forge"
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
-	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/profile"
 	"github.com/gocov/gocov/internal/server"
 	"github.com/gocov/gocov/internal/store"
@@ -63,7 +62,7 @@ func (devGitHubApp) InstallationAccount(context.Context, int64) (string, error) 
 func (devGitHubApp) InstallURL(context.Context) (string, error) {
 	return "https://github.com/apps/gocov/installations/new", nil
 }
-func (devGitHubApp) VerifyRunClaim(context.Context, int64, github.RunClaim) error { return nil }
+func (devGitHubApp) VerifyRunClaim(context.Context, int64, forge.RunClaim) error { return nil }
 
 // devGrantConnect stubs a forge's workspace-connect grant (Bitbucket's
 // and GitLab's alike): the consent bounce goes straight back to the local

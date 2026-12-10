@@ -11,7 +11,6 @@ import (
 	blobmem "github.com/gocov/gocov/internal/blobstore/memory"
 	"github.com/gocov/gocov/internal/forge"
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
-	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/store"
 	storemem "github.com/gocov/gocov/internal/store/memory"
 )
@@ -68,7 +67,7 @@ func TestTokenlessUploadHappyPath(t *testing.T) {
 	if len(app.verifyCalls) != 1 {
 		t.Fatalf("got %d verify calls, want 1", len(app.verifyCalls))
 	}
-	want := github.RunClaim{RepoSlug: "acme/widgets", RunID: 9001, RunAttempt: 2, PRNumber: 42, HeadSHA: "abc123", HeadRepo: "forker/widgets"}
+	want := forge.RunClaim{RepoSlug: "acme/widgets", RunID: 9001, RunAttempt: 2, PRNumber: 42, HeadSHA: "abc123", HeadRepo: "forker/widgets"}
 	if app.verifyCalls[0] != want {
 		t.Errorf("verified claim = %+v, want %+v", app.verifyCalls[0], want)
 	}
@@ -126,8 +125,8 @@ func TestTokenAuthedUploadNotMarkedTokenless(t *testing.T) {
 
 func TestTokenlessUploadRejectedClaim(t *testing.T) {
 	f, app, _ := newTokenlessFixture(t)
-	app.verify = func(int64, github.RunClaim) error {
-		return &github.ClaimRejectedError{Reason: "workflow run 9001 is completed; only a run still in progress may upload"}
+	app.verify = func(int64, forge.RunClaim) error {
+		return &forge.ClaimRejectedError{Reason: "workflow run 9001 is completed; only a run still in progress may upload"}
 	}
 	rec := doUpload(t, f, "", tokenlessFields(), testProfile)
 	if rec.Code != http.StatusForbidden {
@@ -161,7 +160,7 @@ func TestTokenlessUploadWithoutInstallation(t *testing.T) {
 // path uses.
 func TestTokenlessUploadRevokedInstallation(t *testing.T) {
 	f, app, _ := newTokenlessFixture(t)
-	app.verify = func(int64, github.RunClaim) error {
+	app.verify = func(int64, forge.RunClaim) error {
 		return fmt.Errorf("%w: installation 77 is gone", forge.ErrCredentialsRevoked)
 	}
 	rec := doUpload(t, f, "", tokenlessFields(), testProfile)
@@ -359,9 +358,9 @@ func TestTokenlessUploadOfSeveralFilesIsOneClaim(t *testing.T) {
 // the same made-up claim over and over cannot use up a repo's attempts.
 func TestTokenlessRejectedClaimReplaysAreFree(t *testing.T) {
 	f, app, _ := newTokenlessFixture(t)
-	app.verify = func(_ int64, c github.RunClaim) error {
+	app.verify = func(_ int64, c forge.RunClaim) error {
 		if c.RunID == 1 {
-			return &github.ClaimRejectedError{Reason: "no such run"}
+			return &forge.ClaimRejectedError{Reason: "no such run"}
 		}
 		return nil
 	}
@@ -384,9 +383,9 @@ func TestTokenlessRejectedClaimReplaysAreFree(t *testing.T) {
 // with the wrong head SHA must not shut that run's genuine upload out.
 func TestTokenlessRejectionDoesNotBlockTheRealRun(t *testing.T) {
 	f, app, _ := newTokenlessFixture(t)
-	app.verify = func(_ int64, c github.RunClaim) error {
+	app.verify = func(_ int64, c forge.RunClaim) error {
 		if c.HeadSHA != "abc123" {
-			return &github.ClaimRejectedError{Reason: "head SHA does not match the run"}
+			return &forge.ClaimRejectedError{Reason: "head SHA does not match the run"}
 		}
 		return nil
 	}

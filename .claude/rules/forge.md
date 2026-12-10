@@ -7,7 +7,7 @@ paths:
 
 # Forge clients, sign-in providers and the shared REST plumbing
 
-No forge-specific types or URLs may leak out of the concrete forge implementations (`internal/forge/{bitbucket,github,gitlab}`); the rest of the codebase sees only `forge.Forge` and its sentinels, and `forge/fake` is the test double.
+No forge-specific types or URLs may leak out of the concrete forge implementations (`internal/forge/{bitbucket,github,gitlab}`); the rest of the codebase sees only `forge.Forge` and its sentinels, and `forge/fake` is the test double. `TestOnlyWiringImportsConcreteForges` fails the build if non-test code outside `cmd/gocov-server` imports one of them: a type other packages need from an implementation (`Grant`, `RunClaim`, `ClaimRejectedError`) lives in `internal/forge` instead.
 
 The forge packages and the `internal/auth` sign-in providers share their request plumbing through `internal/rest` (build, authorize, bounded reads, pagination, uniform `*rest.Error` on a refused answer). A forge client keeps only what its API means — paths, payloads, which status maps to which sentinel. New request-level behaviour (retries, size limits, pagination shapes) belongs in `rest`, not copied into a client.
 

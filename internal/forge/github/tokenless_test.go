@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/gocov/gocov/internal/forge"
 )
 
 // tokenlessAPI is the canned GitHub side of a VerifyRunClaim call: the
@@ -67,8 +69,8 @@ func (a *tokenlessAPI) handler(t *testing.T) http.HandlerFunc {
 	}
 }
 
-func okClaim() RunClaim {
-	return RunClaim{
+func okClaim() forge.RunClaim {
+	return forge.RunClaim{
 		RepoSlug: "acme/widgets", RunID: 9001, RunAttempt: 2,
 		PRNumber: 42, HeadSHA: "abc123", HeadRepo: "forker/widgets",
 	}
@@ -77,48 +79,48 @@ func okClaim() RunClaim {
 func TestVerifyRunClaim(t *testing.T) {
 	cases := []struct {
 		name   string
-		mutate func(api *tokenlessAPI, claim *RunClaim)
+		mutate func(api *tokenlessAPI, claim *forge.RunClaim)
 		reject string // substring of the rejection reason; "" = accepted
 	}{
-		{"valid claim", func(*tokenlessAPI, *RunClaim) {}, ""},
-		{"slug casing differs", func(api *tokenlessAPI, claim *RunClaim) {
+		{"valid claim", func(*tokenlessAPI, *forge.RunClaim) {}, ""},
+		{"slug casing differs", func(api *tokenlessAPI, claim *forge.RunClaim) {
 			api.run["repository"] = map[string]any{"full_name": "Acme/Widgets"}
 			api.pr["head"].(map[string]any)["repo"] = map[string]any{"full_name": "Forker/Widgets"}
 		}, ""},
-		{"private repo", func(api *tokenlessAPI, _ *RunClaim) {
+		{"private repo", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.repo["private"] = true
 		}, "public repos only"},
-		{"repo invisible to installation", func(api *tokenlessAPI, _ *RunClaim) {
+		{"repo invisible to installation", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.missing["/repos/acme/widgets"] = true
 		}, "cannot see"},
-		{"run not found", func(api *tokenlessAPI, _ *RunClaim) {
+		{"run not found", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.missing["/repos/acme/widgets/actions/runs/9001"] = true
 		}, "not found"},
-		{"run of another repository", func(api *tokenlessAPI, _ *RunClaim) {
+		{"run of another repository", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.run["repository"] = map[string]any{"full_name": "other/repo"}
 		}, "another repository"},
-		{"run is not a pull_request event", func(api *tokenlessAPI, _ *RunClaim) {
+		{"run is not a pull_request event", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.run["event"] = "push"
 		}, "only pull_request runs"},
-		{"run already completed", func(api *tokenlessAPI, _ *RunClaim) {
+		{"run already completed", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.run["status"] = "completed"
 		}, "still in progress"},
-		{"run builds another commit", func(api *tokenlessAPI, _ *RunClaim) {
+		{"run builds another commit", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.run["head_sha"] = "fff999"
 		}, "not building commit"},
-		{"stale run attempt", func(api *tokenlessAPI, _ *RunClaim) {
+		{"stale run attempt", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.run["run_attempt"] = 3
 		}, "attempt 3, not 2"},
-		{"pr not found", func(api *tokenlessAPI, _ *RunClaim) {
+		{"pr not found", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.missing["/repos/acme/widgets/pulls/42"] = true
 		}, "not found"},
-		{"pr closed", func(api *tokenlessAPI, _ *RunClaim) {
+		{"pr closed", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.pr["state"] = "closed"
 		}, "not open"},
-		{"pr head moved on", func(api *tokenlessAPI, _ *RunClaim) {
+		{"pr head moved on", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.pr["head"].(map[string]any)["sha"] = "fff999"
 		}, "head is not abc123"},
-		{"pr head on another fork", func(api *tokenlessAPI, _ *RunClaim) {
+		{"pr head on another fork", func(api *tokenlessAPI, _ *forge.RunClaim) {
 			api.pr["head"].(map[string]any)["repo"] = map[string]any{"full_name": "elsewhere/widgets"}
 		}, "head is not on forker/widgets"},
 	}
@@ -130,12 +132,12 @@ func TestVerifyRunClaim(t *testing.T) {
 			app := testApp(t, api.handler(t))
 
 			err := app.VerifyRunClaim(t.Context(), 77, claim)
-			rejected, definitive := errors.AsType[*ClaimRejectedError](err)
+			rejected, definitive := errors.AsType[*forge.ClaimRejectedError](err)
 			switch {
 			case tc.reject == "" && err != nil:
 				t.Fatalf("claim rejected: %v", err)
 			case tc.reject != "" && !definitive:
-				t.Fatalf("got %v, want a ClaimRejectedError", err)
+				t.Fatalf("got %v, want a forge.ClaimRejectedError", err)
 			case tc.reject != "" && !strings.Contains(rejected.Reason, tc.reject):
 				t.Fatalf("rejection %q does not mention %q", rejected.Reason, tc.reject)
 			}
@@ -144,7 +146,7 @@ func TestVerifyRunClaim(t *testing.T) {
 }
 
 // A GitHub 5xx is transport trouble worth retrying, not a verdict on the
-// claim — it must not come back as a ClaimRejectedError.
+// claim — it must not come back as a forge.ClaimRejectedError.
 func TestVerifyRunClaimTransientError(t *testing.T) {
 	app := testApp(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/access_tokens") {
@@ -157,7 +159,7 @@ func TestVerifyRunClaimTransientError(t *testing.T) {
 	if err == nil {
 		t.Fatal("5xx verified successfully")
 	}
-	if _, definitive := errors.AsType[*ClaimRejectedError](err); definitive {
+	if _, definitive := errors.AsType[*forge.ClaimRejectedError](err); definitive {
 		t.Fatalf("5xx surfaced as a definitive rejection: %v", err)
 	}
 }

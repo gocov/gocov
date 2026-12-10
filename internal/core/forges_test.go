@@ -12,7 +12,6 @@ import (
 	"github.com/gocov/gocov/internal/forge"
 	bbforge "github.com/gocov/gocov/internal/forge/bitbucket"
 	forgefake "github.com/gocov/gocov/internal/forge/fake"
-	"github.com/gocov/gocov/internal/forge/github"
 	"github.com/gocov/gocov/internal/store"
 	storemem "github.com/gocov/gocov/internal/store/memory"
 )
@@ -346,7 +345,7 @@ func (a *rotatingApp) ForgeClient(ctx context.Context, _ int64) (forge.Forge, er
 }
 func (a *rotatingApp) InstallationAccount(context.Context, int64) (string, error) { return "acme", nil }
 func (a *rotatingApp) InstallURL(context.Context) (string, error)                 { return "", nil }
-func (a *rotatingApp) VerifyRunClaim(context.Context, int64, github.RunClaim) error {
+func (a *rotatingApp) VerifyRunClaim(context.Context, int64, forge.RunClaim) error {
 	return nil
 }
 

@@ -15,47 +15,28 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gocov/gocov/internal/forge"
 	"github.com/gocov/gocov/internal/rest"
 )
 
-// RunClaim is what a tokenless upload asserts about itself. RepoSlug is
-// the upstream repo the upload targets (GITHUB_REPOSITORY); HeadRepo is
-// the fork the PR head lives on; HeadSHA is the PR head commit — the
-// event payload's head SHA, never GITHUB_SHA's throwaway merge commit.
-type RunClaim struct {
-	RepoSlug   string
-	RunID      int64
-	RunAttempt int64
-	PRNumber   int64
-	HeadSHA    string
-	HeadRepo   string
-}
-
-// ClaimRejectedError is a definitive verification failure: GitHub was
-// reached and the claim did not hold up. Reason is safe to show the
-// uploader — the spec forbids silent rejection. Any other error from
-// VerifyRunClaim is transient (network, GitHub 5xx) and worth retrying.
-type ClaimRejectedError struct {
-	Reason string
-}
-
-func (e *ClaimRejectedError) Error() string {
-	return "github: tokenless claim rejected: " + e.Reason
-}
-
+// reject is a definitive verdict: GitHub was reached and the claim did not
+// hold up. The reason goes to the uploader — the spec forbids silent
+// rejection.
 func reject(format string, args ...any) error {
-	return &ClaimRejectedError{Reason: fmt.Sprintf(format, args...)}
+	return &forge.ClaimRejectedError{Reason: fmt.Sprintf(format, args...)}
 }
 
 // VerifyRunClaim checks a tokenless upload's claim, authenticated as the
 // installation: the repo is public, the workflow run is real, currently
 // running, a pull_request event of that very repo at the claimed head and
-// attempt, and the PR is open with the claimed head SHA and fork. A
-// *ClaimRejectedError means the claim is definitively bad; other errors
-// are transient. What survives all checks can still be a fabricated
+// attempt, and the PR is open with the claimed head SHA and fork. On
+// GitHub the claim's RepoSlug is GITHUB_REPOSITORY and its HeadSHA the
+// event payload's head SHA, never GITHUB_SHA's throwaway merge commit. A
+// *forge.ClaimRejectedError means the claim is definitively bad; other
+// errors are transient. What survives all checks can still be a fabricated
 // report raced into a real run's window — an accepted risk the caller
 // bounds with single-acceptance and rate limits, and marks as unverified.
-func (a *App) VerifyRunClaim(ctx context.Context, installationID int64, claim RunClaim) error {
+func (a *App) VerifyRunClaim(ctx context.Context, installationID int64, claim forge.RunClaim) error {
 	// Repo public? Tokenless is public-only, without exception: the
 	// verification leans on world-readable run metadata, and a private
 	// repo's CI can hold a real token.
