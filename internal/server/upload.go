@@ -397,7 +397,7 @@ func (s *Server) parseUploadBody(w http.ResponseWriter, r *http.Request) bool {
 		if displayFields[name] {
 			continue
 		}
-		if _, found := text.Unstorable(r.MultipartForm.Value[name]); found {
+		if text.Unstorable(r.MultipartForm.Value[name]) {
 			httpError(w, http.StatusBadRequest, "invalid field %q: want UTF-8 text with no NUL byte", name)
 			return false
 		}

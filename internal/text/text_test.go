@@ -53,15 +53,15 @@ func TestUnstorable(t *testing.T) {
 		Branch: "main", Tags: []string{"a", "b"}, Meta: inner{Name: "m"}, Ptr: &inner{Name: "p"},
 		Files: []*inner{{Name: "f"}, nil}, Labels: map[string]string{"k": "v"}, Any: "any", Created: time.Now(),
 	}
-	if s, found := Unstorable(clean); found {
-		t.Errorf("Unstorable(clean row) found %q", s)
+	if Unstorable(clean) {
+		t.Error("Unstorable(clean row)")
 	}
-	if s, found := Unstorable(&clean); found {
-		t.Errorf("Unstorable(pointer to a clean row) found %q", s)
+	if Unstorable(&clean) {
+		t.Error("Unstorable(pointer to a clean row)")
 	}
 	for _, v := range []any{nil, "", "main", 7, []string(nil), (*row)(nil), map[string]any{"a": []any{"b", 1.5, nil}}} {
-		if s, found := Unstorable(v); found {
-			t.Errorf("Unstorable(%#v) found %q", v, s)
+		if Unstorable(v) {
+			t.Errorf("Unstorable(%#v)", v)
 		}
 	}
 
@@ -79,8 +79,8 @@ func TestUnstorable(t *testing.T) {
 	} {
 		r := clean
 		set(&r)
-		if s, found := Unstorable(&r); !found || s != bad {
-			t.Errorf("%s: Unstorable = %q, %v; want %q", name, s, found, bad)
+		if !Unstorable(&r) {
+			t.Errorf("%s: not found", name)
 		}
 	}
 
@@ -88,8 +88,8 @@ func TestUnstorable(t *testing.T) {
 	// looked at.
 	r := clean
 	r.private = bad
-	if s, found := Unstorable(r); found {
-		t.Errorf("an unexported field was read: %q", s)
+	if Unstorable(r) {
+		t.Error("an unexported field was read")
 	}
 	// An embedded struct's exported fields are set like any other, by a
 	// decoder too, even when the struct's own name is not exported.
@@ -97,11 +97,11 @@ func TestUnstorable(t *testing.T) {
 		inner
 		ID int
 	}
-	if s, found := Unstorable(embedding{inner: inner{Name: bad}}); !found || s != bad {
-		t.Errorf("a field of an embedded struct: Unstorable = %q, %v; want %q", s, found, bad)
+	if !Unstorable(embedding{inner: inner{Name: bad}}) {
+		t.Error("a field of an embedded struct: not found")
 	}
-	if s, found := Unstorable("\xff"); !found || s != "\xff" {
-		t.Errorf("Unstorable(a bare string) = %q, %v", s, found)
+	if !Unstorable("\xff") {
+		t.Error("Unstorable(a bare string): not found")
 	}
 }
 

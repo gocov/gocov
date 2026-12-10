@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -273,7 +274,8 @@ func longestBranchIsKept(t *testing.T, newStore func(*testing.T) store.Store) {
 // Every store refuses it the same way, so a handler that lets such a
 // string through fails its tests as it would fail in production. A refused
 // lookup is an error and not "not found", which a caller would take for an
-// answer; a refused write keeps nothing.
+// answer; a refused write keeps nothing. The error does not repeat the
+// string: a handler logs it, and a bearer token is looked up as it was sent.
 func unstorableTextIsRefused(t *testing.T, newStore func(*testing.T) store.Store) {
 	st := newStore(t)
 	ctx := t.Context()
@@ -420,18 +422,26 @@ func unstorableTextIsRefused(t *testing.T, newStore func(*testing.T) store.Store
 			return err
 		}},
 	}
-	for _, bad := range []string{"a\x00b", "\xff\xfe"} {
+	// marker is what an error that repeated the string would carry, quoted,
+	// escaped or as it is, whichever side of the bad bytes it kept.
+	const marker = "s3cret"
+	for _, bad := range []string{marker + "\x00" + marker, marker + "\xff\xfe" + marker} {
 		for _, c := range calls {
-			if err := c.call(bad); err == nil || errors.Is(err, store.ErrNotFound) {
+			err := c.call(bad)
+			if err == nil || errors.Is(err, store.ErrNotFound) {
 				t.Errorf("%s with %q: err = %v, want the call refused", c.name, bad, err)
+			} else if strings.Contains(err.Error(), marker) {
+				t.Errorf("%s with %q: the refusal repeats the string: %v", c.name, bad, err)
 			}
 		}
 	}
 	// An upload's provenance is kept as JSON, and JSON has no NUL either.
 	withMeta := newUpload()
-	withMeta.Meta.CommitAuthor = "a\x00b"
+	withMeta.Meta.CommitAuthor = marker + "\x00" + marker
 	if err := st.CreateUpload(ctx, withMeta, nil); err == nil {
 		t.Error("an upload whose provenance carries a NUL byte was kept")
+	} else if strings.Contains(err.Error(), marker) {
+		t.Errorf("the refusal of an upload's provenance repeats the string: %v", err)
 	}
 
 	// Nothing of any of it was kept, and what was there is as it was.
