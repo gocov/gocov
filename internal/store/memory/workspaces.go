@@ -122,10 +122,10 @@ func (s *Store) DeleteWorkspace(_ context.Context, id int64) error {
 	return nil
 }
 
-func (s *Store) WorkspaceByPrefix(_ context.Context, forge, prefix string) (*store.Workspace, error) {
+func (s *Store) WorkspaceByPrefix(_ context.Context, forgeName, prefix string) (*store.Workspace, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	w := find(s.workspaces, func(w *store.Workspace) bool { return w.Forge == forge && w.Prefix == prefix })
+	w := find(s.workspaces, func(w *store.Workspace) bool { return w.Forge == forgeName && w.Prefix == prefix })
 	if w == nil {
 		return nil, store.ErrNotFound
 	}

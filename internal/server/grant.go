@@ -170,10 +170,10 @@ func (s *Server) connectCallback(g *connectGrant, w http.ResponseWriter, r *http
 // for the app to explain and offer another try. A callback that never
 // named a workspace has no settings page to return to; the dashboard
 // carries the same notice instead.
-func (s *Server) connectFailed(w http.ResponseWriter, r *http.Request, forge, prefix string) {
+func (s *Server) connectFailed(w http.ResponseWriter, r *http.Request, forgeName, prefix string) {
 	dest := "/"
 	if prefix != "" {
-		dest = workspaceSettingsPath(forge, prefix)
+		dest = workspaceSettingsPath(forgeName, prefix)
 	}
 	http.Redirect(w, r, dest+"?error=connect_failed", http.StatusSeeOther)
 }

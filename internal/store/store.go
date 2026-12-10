@@ -55,7 +55,7 @@ type RepoRef struct {
 // that prefix; unknown repos are auto-registered on first upload.
 type Workspace struct {
 	ID     int64
-	Forge  string // forge.Bitbucket, forge.GitHub or forge.GitLab; auto-created repos inherit it
+	Forge  string // "bitbucket", "github" or "gitlab"; auto-created repos inherit it
 	Prefix string // e.g. "myworkspace"
 	Token  string
 	// DefaultBranch is assigned to auto-created repos when the forge
@@ -112,7 +112,7 @@ const (
 // Repo is a tracked repository. Slug is namespaced ("workspace/repo").
 type Repo struct {
 	ID            int64
-	Forge         string // forge.Bitbucket, forge.GitHub or forge.GitLab
+	Forge         string // "bitbucket", "github" or "gitlab"
 	Slug          string
 	Token         string // per-repo upload token
 	DefaultBranch string
@@ -231,7 +231,7 @@ type UploadMeta struct {
 // passwords are ever stored.
 type User struct {
 	ID    int64
-	Forge string // the forge the user signed in with: forge.Bitbucket, forge.GitHub or forge.GitLab
+	Forge string // the forge the user signed in with: "bitbucket", "github" or "gitlab"
 	// ForgeUUID is the forge's stable account identifier (survives
 	// renames). Unique per forge.
 	ForgeUUID   string

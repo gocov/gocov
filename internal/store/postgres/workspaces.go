@@ -87,8 +87,8 @@ func (s *Store) UpdateWorkspace(ctx context.Context, w *store.Workspace) error {
 		w.ReportRetentionDays, w.GitHubInstallationID, w.GitHubAppBroken))
 }
 
-func (s *Store) SetWorkspaceGrant(ctx context.Context, workspaceID int64, forge string, g store.Grant) error {
-	return s.setWorkspaceGrant(ctx, s.pool, workspaceID, forge, g)
+func (s *Store) SetWorkspaceGrant(ctx context.Context, workspaceID int64, forgeName string, g store.Grant) error {
+	return s.setWorkspaceGrant(ctx, s.pool, workspaceID, forgeName, g)
 }
 
 // setGrantSQL is the narrow grant write per forge: each forge's grant
@@ -105,8 +105,8 @@ var setGrantSQL = map[string]string{
 		WHERE id = $1 AND forge = 'gitlab'`,
 }
 
-func (s *Store) setWorkspaceGrant(ctx context.Context, q querier, workspaceID int64, forge string, g store.Grant) error {
-	sql, ok := setGrantSQL[forge]
+func (s *Store) setWorkspaceGrant(ctx context.Context, q querier, workspaceID int64, forgeName string, g store.Grant) error {
+	sql, ok := setGrantSQL[forgeName]
 	if !ok {
 		return store.ErrNotFound
 	}
@@ -138,8 +138,8 @@ var markGrantBrokenSQL = map[string]string{
 			AND gitlab_grant_account <> '' AND gitlab_refresh_token <> ''`,
 }
 
-func (s *Store) MarkWorkspaceGrantBroken(ctx context.Context, workspaceID int64, forge, account string) error {
-	sql, ok := markGrantBrokenSQL[forge]
+func (s *Store) MarkWorkspaceGrantBroken(ctx context.Context, workspaceID int64, forgeName, account string) error {
+	sql, ok := markGrantBrokenSQL[forgeName]
 	if !ok {
 		return store.ErrNotFound
 	}
@@ -159,9 +159,9 @@ func (s *Store) DeleteWorkspace(ctx context.Context, id int64) error {
 	// Delete those repos first; uploads, upload_files and
 	// commit_reports cascade off repos(id). Membership rows cascade off
 	// the workspace row below.
-	var forge, prefix string
+	var forgeName, prefix string
 	if err := tx.QueryRow(ctx,
-		`SELECT forge, prefix FROM workspaces WHERE id = $1`, id).Scan(&forge, &prefix); err != nil {
+		`SELECT forge, prefix FROM workspaces WHERE id = $1`, id).Scan(&forgeName, &prefix); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return store.ErrNotFound
 		}
@@ -169,7 +169,7 @@ func (s *Store) DeleteWorkspace(ctx context.Context, id int64) error {
 	}
 	lo, hi := prefixRange(prefix)
 	if _, err := tx.Exec(ctx,
-		`DELETE FROM repos WHERE forge = $1 AND `+underPrefix, forge, lo, hi); err != nil {
+		`DELETE FROM repos WHERE forge = $1 AND `+underPrefix, forgeName, lo, hi); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM workspaces WHERE id = $1`, id); err != nil {
@@ -191,13 +191,13 @@ func prefixRange(prefix string) (lo, hi string) {
 	return prefix + "/", prefix + "0"
 }
 
-func (s *Store) WorkspaceByPrefix(ctx context.Context, forge, prefix string) (*store.Workspace, error) {
-	return s.workspaceByPrefix(ctx, s.pool, forge, prefix)
+func (s *Store) WorkspaceByPrefix(ctx context.Context, forgeName, prefix string) (*store.Workspace, error) {
+	return s.workspaceByPrefix(ctx, s.pool, forgeName, prefix)
 }
 
-func (s *Store) workspaceByPrefix(ctx context.Context, q querier, forge, prefix string) (*store.Workspace, error) {
+func (s *Store) workspaceByPrefix(ctx context.Context, q querier, forgeName, prefix string) (*store.Workspace, error) {
 	return s.scanWorkspace(q.QueryRow(ctx,
-		`SELECT `+workspaceCols+` FROM workspaces WHERE forge = $1 AND prefix = $2`, forge, prefix))
+		`SELECT `+workspaceCols+` FROM workspaces WHERE forge = $1 AND prefix = $2`, forgeName, prefix))
 }
 
 // WithGrantLock runs fn inside a transaction holding a transaction-scoped
@@ -223,12 +223,12 @@ type grantTx struct {
 	tx pgx.Tx
 }
 
-func (g *grantTx) WorkspaceByPrefix(ctx context.Context, forge, prefix string) (*store.Workspace, error) {
-	return g.s.workspaceByPrefix(ctx, g.tx, forge, prefix)
+func (g *grantTx) WorkspaceByPrefix(ctx context.Context, forgeName, prefix string) (*store.Workspace, error) {
+	return g.s.workspaceByPrefix(ctx, g.tx, forgeName, prefix)
 }
 
-func (g *grantTx) SetWorkspaceGrant(ctx context.Context, workspaceID int64, forge string, grant store.Grant) error {
-	return g.s.setWorkspaceGrant(ctx, g.tx, workspaceID, forge, grant)
+func (g *grantTx) SetWorkspaceGrant(ctx context.Context, workspaceID int64, forgeName string, grant store.Grant) error {
+	return g.s.setWorkspaceGrant(ctx, g.tx, workspaceID, forgeName, grant)
 }
 
 func (s *Store) WorkspaceByToken(ctx context.Context, token string) (*store.Workspace, error) {
