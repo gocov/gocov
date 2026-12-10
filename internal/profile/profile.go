@@ -189,8 +189,10 @@ func quote(s string) string {
 // could not read: the decoder's own, after what was being read. A decoder
 // repeats the report too — the name of an element it did not expect, an
 // attribute that is no number, the keys on the way to a value — so its
-// message is held to the lengths quote keeps. A message cut short stands
-// in for the error it came from, which is then no longer wrapped.
+// message is held to the lengths quote keeps. Only to those: it is the
+// decoder's wording and is not quoted, so what it repeats is there as the
+// report had it. A message cut short stands in for the error it came from,
+// which is then no longer wrapped.
 func decodeError(what string, err error) error {
 	if msg := err.Error(); len(msg) > MaxPathLen {
 		return fmt.Errorf("%s: %.*s…", what, excerptLen, msg)

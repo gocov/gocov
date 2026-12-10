@@ -29,14 +29,14 @@ func (SimpleCovParser) Parse(r io.Reader) (*Profile, error) {
 	files := map[string]map[int]int{} // path -> line -> summed hits
 	for suite, s := range suites {
 		for name, raw := range s.Coverage {
+			path := normalizePath(name)
 			counts, err := simplecovLines(raw)
 			if err != nil {
-				return nil, fmt.Errorf("simplecov: suite %s file %s: %w", quote(suite), quote(name), err)
+				return nil, fmt.Errorf("simplecov: suite %s file %s: %w", quote(suite), quote(path), err)
 			}
 			if len(counts) > maxLineNumber {
-				return nil, fmt.Errorf("simplecov: too many lines in %s", quote(name))
+				return nil, fmt.Errorf("simplecov: too many lines in %s", quote(path))
 			}
-			path := normalizePath(name)
 			lines := files[path]
 			if lines == nil {
 				lines = map[int]int{}

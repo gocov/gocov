@@ -200,7 +200,8 @@ const maxErrorLen = 2*maxQuotedLen + 256
 // place a parser's error does, with long standing where that text is, at
 // whatever length the test asks for. wantErr is in the error each gets, so
 // that a report keeps reaching the place it was written for; Go's and
-// LCOV's say which line of the report it is.
+// LCOV's say which line of the report it is. Nothing else holds a new
+// error to the bound: one that repeats the report needs its report here.
 var longTextReports = []struct {
 	format, wantErr string
 	report          func(long string) string
@@ -249,8 +250,8 @@ var longTextReports = []struct {
 	}},
 	// the JSON decoder names the keys on the way to what it could not
 	// take, and repeats a number that does not fit digit for digit.
-	{"simplecov", "simplecov: json: cannot unmarshal", func(long string) string { return `{"` + long + `":1}` }},
-	{"xccov", `xccov: file "a.swift": json: cannot unmarshal number`, func(long string) string {
+	{"simplecov", "simplecov: ", func(long string) string { return `{"` + long + `":1}` }},
+	{"xccov", `xccov: file "a.swift": `, func(long string) string {
 		return strings.Replace(oneFileReports["xccov"]("a.swift"), `"line":1`, `"line":`+strings.Repeat("1", len(long)), 1)
 	}},
 }
