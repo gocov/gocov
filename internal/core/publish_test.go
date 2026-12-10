@@ -47,7 +47,6 @@ func TestInsightsAnnotationsCollapseRanges(t *testing.T) {
 }
 
 func TestInsightsAnnotationsTruncate(t *testing.T) {
-	p := &Pipeline{BaseURL: "https://cov.example.com"}
 	// 105 non-contiguous uncovered lines: odd numbers 1..209.
 	lines := make([]int, 105)
 	for i := range lines {
@@ -64,9 +63,9 @@ func TestInsightsAnnotationsTruncate(t *testing.T) {
 	}
 
 	// The truncation is called out in the report details.
-	report, _ := p.insightsReport(&store.Upload{
+	report, _ := insightsReport(&Merged{Upload: &store.Upload{
 		TotalPct: 80, CoveredStmts: 8, TotalStmts: 10, DiffCoverage: dc,
-	}, "", nil, Verdict{})
+	}}, "")
 	if !strings.Contains(report.Details, "+5 more uncovered ranges") {
 		t.Errorf("details = %q, want truncation note", report.Details)
 	}
@@ -76,12 +75,12 @@ func TestPRCommentSignatureHostedOnly(t *testing.T) {
 	u := &store.Upload{CommitSHA: "abc123", TotalPct: 80}
 
 	selfHosted := &Pipeline{BaseURL: "https://cov.example.com"}
-	if body := selfHosted.prCommentBody(u, "", nil, Verdict{}, nil); strings.Contains(body, "gocov.dev") {
+	if body := selfHosted.prCommentBody(&Merged{Upload: u}, ""); strings.Contains(body, "gocov.dev") {
 		t.Errorf("self-hosted PR comment carries the signature line:\n%s", body)
 	}
 
 	hosted := &Pipeline{BaseURL: "https://cov.example.com", Hosted: true}
-	body := hosted.prCommentBody(u, "", nil, Verdict{}, nil)
+	body := hosted.prCommentBody(&Merged{Upload: u}, "")
 	if !strings.Contains(body, "<sub>Coverage by [gocov](https://gocov.dev?ref=pr-comment) — free for public repos</sub>") {
 		t.Errorf("hosted PR comment misses the signature line:\n%s", body)
 	}
@@ -93,7 +92,6 @@ func TestPRCommentSignatureHostedOnly(t *testing.T) {
 }
 
 func TestInsightsPerFileDataBudget(t *testing.T) {
-	p := &Pipeline{BaseURL: "https://cov.example.com"}
 	// Eight partially covered files against six standard fields (delta
 	// and gate present): the per-file summary must stop at the API's
 	// ten-field cap, worst-covered file first.
@@ -109,9 +107,9 @@ func TestInsightsPerFileDataBudget(t *testing.T) {
 	dc := &diffcov.Result{Files: files, CoveredLines: 28, TotalLines: 80}
 
 	delta := 1.5
-	report, _ := p.insightsReport(&store.Upload{
+	report, _ := insightsReport(&Merged{Upload: &store.Upload{
 		TotalPct: 80, CoveredStmts: 8, TotalStmts: 10, DiffCoverage: dc,
-	}, "", &delta, Verdict{Configured: true})
+	}, Delta: &delta, Verdict: Verdict{Configured: true}}, "")
 
 	if len(report.Data) != insightsMaxDataFields {
 		t.Fatalf("data fields = %d, want %d", len(report.Data), insightsMaxDataFields)
@@ -126,7 +124,6 @@ func TestInsightsPerFileDataBudget(t *testing.T) {
 }
 
 func TestInsightsFullyCoveredFilesClaimNoDataFields(t *testing.T) {
-	p := &Pipeline{BaseURL: "https://cov.example.com"}
 	dc := &diffcov.Result{
 		Files: []diffcov.FileCoverage{
 			{Path: "ok.go", CoveredLines: 5, TotalLines: 5},
@@ -134,9 +131,9 @@ func TestInsightsFullyCoveredFilesClaimNoDataFields(t *testing.T) {
 		},
 		CoveredLines: 5, TotalLines: 7,
 	}
-	report, _ := p.insightsReport(&store.Upload{
+	report, _ := insightsReport(&Merged{Upload: &store.Upload{
 		TotalPct: 80, CoveredStmts: 8, TotalStmts: 10, DiffCoverage: dc,
-	}, "", nil, Verdict{})
+	}}, "")
 	for _, d := range report.Data {
 		if d.Title == "ok.go" {
 			t.Errorf("fully covered file claimed a data field: %+v", d)
@@ -192,8 +189,8 @@ func TestPushSurfacesRunConcurrently(t *testing.T) {
 	defer cancel()
 
 	res := p.pushSurfaces(ctx, fg, &store.Repo{Slug: "acme/api"},
-		&store.Upload{CommitSHA: "abc", PRID: "7", TotalPct: 80}, "", nil, Verdict{}, nil)
-	if res.BuildStatus != "posted" || res.CodeInsights != "posted" || res.PRComment != "posted" {
+		&Merged{Upload: &store.Upload{CommitSHA: "abc", PRID: "7", TotalPct: 80}})
+	if res.BuildStatus != "posted" || res.CodeInsights != "posted" || res.PRComment != "posted" || !res.statusPosted {
 		t.Fatalf("push result = %+v, want every surface posted", res)
 	}
 	if pt := res.timings; !pt.ran || pt.status == 0 || pt.insights == 0 || pt.comment == 0 {
@@ -217,7 +214,7 @@ func TestPRCommentBody(t *testing.T) {
 	}
 	gate := Verdict{Configured: true, Failures: []string{"total coverage 81.24% is below the minimum 90%", "diff coverage 70% is below the minimum 80%"}}
 
-	got := p.prCommentBody(u, "https://cov.example.com/uploads/7", &delta, gate, nil)
+	got := p.prCommentBody(&Merged{Upload: u, Delta: &delta, Verdict: gate}, "https://cov.example.com/uploads/7")
 	want := "**gocov** report for `0123456789ab`\n\n" +
 		"- Total coverage: **81.2%** (-1.2%)\n" +
 		"- Gate: ❌ total coverage 81.24% is below the minimum 90%; diff coverage 70% is below the minimum 80%\n" +
@@ -258,7 +255,7 @@ func TestPRCommentBodyGateAndDiffStates(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := p.prCommentBody(&store.Upload{CommitSHA: "abc", TotalPct: 80, DiffCoverage: tc.diff}, "", nil, tc.gate, nil)
+			body := p.prCommentBody(&Merged{Upload: &store.Upload{CommitSHA: "abc", TotalPct: 80, DiffCoverage: tc.diff}, Verdict: tc.gate}, "")
 			for _, w := range tc.want {
 				if !strings.Contains(body, w) {
 					t.Errorf("body misses %q:\n%s", w, body)
@@ -282,10 +279,10 @@ func TestPRCommentBodyCapsFileLists(t *testing.T) {
 		files[i] = diffcov.FileCoverage{Path: fmt.Sprintf("f%02d.go", i), TotalLines: 1, UncoveredLines: []int{1}}
 		unmatched[i] = fmt.Sprintf("u%02d.go", i)
 	}
-	body := p.prCommentBody(&store.Upload{
+	body := p.prCommentBody(&Merged{Upload: &store.Upload{
 		CommitSHA: "abc", TotalPct: 0,
 		DiffCoverage: &diffcov.Result{TotalLines: n, Files: files, UnmatchedFiles: unmatched},
-	}, "", nil, Verdict{}, nil)
+	}}, "")
 
 	if got := strings.Count(body, "| `f"); got != prCommentMaxFiles {
 		t.Errorf("table rows = %d, want %d", got, prCommentMaxFiles)
@@ -311,7 +308,7 @@ func TestPushPRComment(t *testing.T) {
 
 	t.Run("non-PR upload leaves the field empty", func(t *testing.T) {
 		fg := fake.New()
-		if got := p.pushPRComment(ctx, fg, repo, &store.Upload{CommitSHA: "abc"}, "", nil, Verdict{}, nil); got != "" {
+		if got := p.pushPRComment(ctx, fg, repo, &Merged{Upload: &store.Upload{CommitSHA: "abc"}}, ""); got != "" {
 			t.Errorf("result = %q, want empty", got)
 		}
 		if len(fg.CommentCalls)+len(fg.FindCalls) != 0 {
@@ -322,11 +319,11 @@ func TestPushPRComment(t *testing.T) {
 	t.Run("second upload updates the comment in place", func(t *testing.T) {
 		fg := fake.New()
 		u := &store.Upload{CommitSHA: "abc", PRID: "7", TotalPct: 80}
-		if got := p.pushPRComment(ctx, fg, repo, u, "", nil, Verdict{}, nil); got != "posted" {
+		if got := p.pushPRComment(ctx, fg, repo, &Merged{Upload: u}, ""); got != "posted" {
 			t.Fatalf("first push = %q, want posted", got)
 		}
 		u.TotalPct = 90
-		if got := p.pushPRComment(ctx, fg, repo, u, "", nil, Verdict{}, nil); got != "updated" {
+		if got := p.pushPRComment(ctx, fg, repo, &Merged{Upload: u}, ""); got != "updated" {
 			t.Fatalf("second push = %q, want updated", got)
 		}
 		if len(fg.CommentCalls) != 1 || len(fg.UpdateCalls) != 1 {
@@ -343,9 +340,9 @@ func TestPushPRComment(t *testing.T) {
 	t.Run("failed update falls back to a fresh comment", func(t *testing.T) {
 		fg := fake.New()
 		u := &store.Upload{CommitSHA: "abc", PRID: "7"}
-		p.pushPRComment(ctx, fg, repo, u, "", nil, Verdict{}, nil)
+		p.pushPRComment(ctx, fg, repo, &Merged{Upload: u}, "")
 		fg.UpdateErr = errors.New("forge down")
-		if got := p.pushPRComment(ctx, fg, repo, u, "", nil, Verdict{}, nil); got != "posted" {
+		if got := p.pushPRComment(ctx, fg, repo, &Merged{Upload: u}, ""); got != "posted" {
 			t.Errorf("result = %q, want posted", got)
 		}
 		if len(fg.CommentCalls) != 2 {
@@ -356,7 +353,7 @@ func TestPushPRComment(t *testing.T) {
 	t.Run("failed lookup still posts", func(t *testing.T) {
 		fg := fake.New()
 		fg.FindErr = errors.New("forge down")
-		if got := p.pushPRComment(ctx, fg, repo, &store.Upload{CommitSHA: "abc", PRID: "7"}, "", nil, Verdict{}, nil); got != "posted" {
+		if got := p.pushPRComment(ctx, fg, repo, &Merged{Upload: &store.Upload{CommitSHA: "abc", PRID: "7"}}, ""); got != "posted" {
 			t.Errorf("result = %q, want posted", got)
 		}
 	})
@@ -364,7 +361,7 @@ func TestPushPRComment(t *testing.T) {
 	t.Run("failed post is reported", func(t *testing.T) {
 		fg := fake.New()
 		fg.CommentErr = errors.New("forbidden")
-		if got := p.pushPRComment(ctx, fg, repo, &store.Upload{CommitSHA: "abc", PRID: "7"}, "", nil, Verdict{}, nil); got != "error: forbidden" {
+		if got := p.pushPRComment(ctx, fg, repo, &Merged{Upload: &store.Upload{CommitSHA: "abc", PRID: "7"}}, ""); got != "error: forbidden" {
 			t.Errorf("result = %q, want error: forbidden", got)
 		}
 	})
@@ -378,8 +375,8 @@ func TestPushBuildStatus(t *testing.T) {
 	delta := 0.5
 
 	fg := fake.New()
-	if got := p.pushBuildStatus(ctx, fg, repo, u, "https://link", &delta, Verdict{Configured: true}); got != "posted" {
-		t.Fatalf("result = %q, want posted", got)
+	if got, posted := p.pushBuildStatus(ctx, fg, repo, &Merged{Upload: u, Delta: &delta, Verdict: Verdict{Configured: true}}, "https://link"); got != "posted" || !posted {
+		t.Fatalf("result = %q, posted = %v; want posted and true", got, posted)
 	}
 	st := fg.StatusCalls[0].Status
 	if st.State != forge.StateSuccessful || st.Description != "coverage: 72.3% (+0.5%)" || st.URL != "https://link" {
@@ -388,15 +385,16 @@ func TestPushBuildStatus(t *testing.T) {
 
 	// A failed gate fails the status and names the first reason only.
 	failed := Verdict{Configured: true, Failures: []string{"first reason", "second reason"}}
-	p.pushBuildStatus(ctx, fg, repo, u, "", nil, failed)
+	p.pushBuildStatus(ctx, fg, repo, &Merged{Upload: u, Verdict: failed}, "")
 	st = fg.StatusCalls[1].Status
 	if st.State != forge.StateFailed || st.Description != "coverage: 72.3% — first reason" {
 		t.Errorf("failing status = %+v", st)
 	}
 
 	fg.StatusErr = errors.New("rate limited")
-	if got := p.pushBuildStatus(ctx, fg, repo, u, "", nil, Verdict{}); got != "error: rate limited" {
-		t.Errorf("result = %q, want error: rate limited", got)
+	// The words are for the uploader; the push goes by the second result.
+	if got, posted := p.pushBuildStatus(ctx, fg, repo, &Merged{Upload: u}, ""); got != "error: rate limited" || posted {
+		t.Errorf("result = %q, posted = %v; want error: rate limited and false", got, posted)
 	}
 }
 
@@ -422,7 +420,7 @@ func TestPushCodeInsightsOutcomes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fg := fake.New()
 			fg.ReportErr = tc.err
-			if got := p.pushCodeInsights(ctx, fg, repo, u, "", nil, Verdict{}); got != tc.want {
+			if got := p.pushCodeInsights(ctx, fg, repo, &Merged{Upload: u}, ""); got != tc.want {
 				t.Errorf("result = %q, want %q", got, tc.want)
 			}
 		})
@@ -440,6 +438,31 @@ func newConnectedPipeline(t *testing.T, fg forge.Forge) (*Pipeline, *storemem.St
 		t.Fatal(err)
 	}
 	return &Pipeline{Store: st, Log: forges.Log, Forges: forges, BaseURL: "https://cov.example.com"}, st, repo
+}
+
+// A build status that did not reach the forge is not recorded as pushed,
+// whatever the other surfaces did. Recorded, it would supersede the push of
+// an older upload of the commit, and the forge would be left with no status
+// at all; unrecorded, that push still posts.
+func TestAFailedBuildStatusSupersedesNothing(t *testing.T) {
+	fg := fake.New()
+	p, st, repo := newConnectedPipeline(t, fg)
+	ctx := t.Context()
+	older := addPart(t, st, repo, "c1", "backend", 8, 10)
+	newer := addPart(t, st, repo, "c1", "frontend", 2, 10)
+	merged, err := p.Recompute(ctx, repo, newer)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fg.StatusErr = errors.New("rate limited")
+	if res := p.Push(ctx, fg, repo, newer, merged); res.BuildStatus != "error: rate limited" || res.CodeInsights != "posted" {
+		t.Fatalf("newer push = %+v, want the status refused and the report posted", res)
+	}
+	fg.StatusErr = nil
+	if res := p.Push(ctx, fg, repo, older, merged); res.BuildStatus != "posted" {
+		t.Fatalf("older push = %+v, want the status posted, not superseded", res)
+	}
 }
 
 // An upload landing while another upload of its commit pushes does not
