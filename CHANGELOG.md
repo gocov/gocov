@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.2](https://github.com/gocov/gocov/compare/v0.45.1...v0.45.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* build with Go 1.27.5 for six standard-library advisories ([#353](https://github.com/gocov/gocov/issues/353)) ([a861817](https://github.com/gocov/gocov/commit/a8618172329f8acde58721c6007283d5c2932820))
+
 ## [0.45.1](https://github.com/gocov/gocov/compare/v0.45.0...v0.45.1) (2026-12-10)
 
 
