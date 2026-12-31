@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/bykclk/env v0.0.0-20260922141159-370b99bd07bf
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.1
 )
 
 require (
