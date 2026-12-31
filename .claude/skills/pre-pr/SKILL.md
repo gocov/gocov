@@ -1,6 +1,6 @@
 ---
 name: pre-pr
-description: Pre-PR checklist for the current branch. Default = the cheap mechanical gates only (build, vet, gofmt, tests, pins, docs build, migrations). "review" adds a low-effort /code-review; "full" adds /simplify plus a medium /code-review. Reports what is left before the PR can be opened.
+description: Pre-PR checklist for the current branch. Default = the cheap mechanical gates only (build, vet, gofmt, tests, UI check, pins, docs build, migrations). "review" adds a low-effort /code-review; "full" adds /simplify plus a medium /code-review. Reports what is left before the PR can be opened.
 argument-hint: "[review|full] [base branch, default main]"
 allowed-tools: Bash, Read, Grep, Glob, Edit, Skill
 ---
@@ -44,7 +44,8 @@ integration tests run too; say whether they ran or skipped.
 
 Then, only when the diff touches them:
 - `web/`: `npm --prefix web run lint && npm --prefix web run build && npm --prefix web test`, as CI runs them. If
-  `web/node_modules` is missing, run `npm --prefix web ci` first.
+  `web/node_modules` is missing, run `npm --prefix web ci` first. Once they are green, run
+  `/verify-ui` when the diff changes what a page shows (not for tests or tooling alone).
 - `docs/`, `zensical.toml`, `overrides/`: run `/docs-check`.
 - `docs/gitlab-ci.md`, `docs/circleci.md`, `docs/ci-other.md`, `docs/self-hosting.md`,
   `web/src/lib/snippets.ts`, `internal/hosted/`: run `/check-pins`.
